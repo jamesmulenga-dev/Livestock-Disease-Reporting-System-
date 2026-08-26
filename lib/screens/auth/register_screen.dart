@@ -16,6 +16,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
   final _phoneController = TextEditingController();
   final _districtController = TextEditingController();
+  final _provinceController = TextEditingController();
   final AuthService _authService = AuthService();
   bool _isLoading = false;
   bool _obscurePassword = true;
@@ -36,6 +37,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _passwordController.dispose();
     _phoneController.dispose();
     _districtController.dispose();
+    _provinceController.dispose();
     super.dispose();
   }
 
@@ -51,6 +53,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       role: _selectedRole,
       phone: _phoneController.text.trim(),
       district: _districtController.text.trim(),
+      province: (_selectedRole == 'Provincial Officer' ||
+              _selectedRole == 'District Veterinary Officer')
+          ? _provinceController.text.trim()
+          : null,
     );
 
     setState(() => _isLoading = false);
@@ -64,9 +70,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
     } else {
       Navigator.pushReplacement(
-  context,
-  MaterialPageRoute(builder: (_) => const RoleRouter()),
-);
+        context,
+        MaterialPageRoute(builder: (_) => const RoleRouter()),
+      );
     }
   }
 
@@ -161,6 +167,29 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           val == null || val.isEmpty ? 'Please enter your district' : null,
                     ),
                     const SizedBox(height: 16),
+
+                    // Province (only for District/Provincial Officers)
+                    if (_selectedRole == 'Provincial Officer' ||
+                        _selectedRole == 'District Veterinary Officer') ...[
+                      TextFormField(
+                        controller: _provinceController,
+                        decoration: const InputDecoration(
+                          labelText: 'Province',
+                          prefixIcon: Icon(Icons.map_outlined),
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (val) {
+                          if (_selectedRole == 'Provincial Officer' ||
+                              _selectedRole == 'District Veterinary Officer') {
+                            return val == null || val.isEmpty
+                                ? 'Please enter the province'
+                                : null;
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Role dropdown
                     DropdownButtonFormField<String>(

@@ -22,6 +22,7 @@ class _ProvincialOfficerDashboardState
   String? _province;
   List<String> _districts = [];
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -37,29 +38,55 @@ class _ProvincialOfficerDashboardState
     super.dispose();
   }
 
-  Future<void> _loadDistrictsInProvince() async {
+   Future<void> _loadDistrictsInProvince() async {
+    debugPrint('>>> _loadDistrictsInProvince STARTED, province=$_province');
+
     if (_province == null || _province!.isEmpty) {
+      debugPrint('>>> No province, stopping early');
       setState(() => _loading = false);
       return;
     }
 
-    final snapshot = await FirebaseFirestore.instance
-        .collection('users')
-        .where('role', isEqualTo: 'District Veterinary Officer')
-        .where('province', isEqualTo: _province)
-        .get();
+    try {
+      debugPrint('>>> About to query users collection...');
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .where('role', isEqualTo: 'District Veterinary Officer')
+          .where('province', isEqualTo: _province)
+          .get();
+      debugPrint('>>> Query returned ${snapshot.docs.length} documents');
 
-    final districts = snapshot.docs
-        .map((d) => d.data()['district'] as String?)
-        .where((d) => d != null && d.isNotEmpty)
-        .map((d) => d!)
-        .toSet()
-        .toList();
+      final districts = snapshot.docs
+          .map((d) => d.data()['district'] as String?)
+          .where((d) => d != null && d.isNotEmpty)
+          .map((d) => d!)
+          .toSet()
+          .toList();
+      debugPrint('>>> Districts found: $districts');
 
-    setState(() {
-      _districts = districts;
-      _loading = false;
-    });
+      setState(() {
+        _districts = districts;
+        _loading = false;
+      });
+      debugPrint('>>> setState called, loading should be false now');
+    } catch (e) {
+      debugPrint('>>> ERROR CAUGHT: $e');
+      setState(() {
+        _loadError = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Stream<List<QueryDocumentSnapshot>> _multiDistrictStream(String collection) {
+    // Firestore whereIn supports at most 10 values — fine for now since
+    // provinces will have far fewer than 10 test districts registered.
+    final limited = _districts.length > 10 ? _districts.sublist(0, 10) : _districts;
+    return FirebaseFirestore.instance
+        .collection(collection)
+        .where('district', whereIn: limited)
+        .snapshots()
+        .map((s) => s.docs);
   }
 
   Future<void> _signOut() async {
@@ -70,6 +97,23 @@ class _ProvincialOfficerDashboardState
   Widget build(BuildContext context) {
     if (_loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    if (_loadError != null) {
+      return Scaffold(
+        appBar: AppBar(
+          backgroundColor: primaryColor,
+          title: const Text('Provincial Officer',
+              style: TextStyle(color: Colors.white)),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('Error loading data:\n\n$_loadError',
+                textAlign: TextAlign.center),
+          ),
+        ),
+      );
     }
 
     if (_province == null || _province!.isEmpty) {
@@ -151,17 +195,6 @@ class _ProvincialOfficerDashboardState
     );
   }
 
-    Stream<List<QueryDocumentSnapshot>> _multiDistrictStream(String collection) {
-    // Firestore whereIn supports at most 10 values — fine for now since
-    // provinces will have far fewer than 10 test districts registered.
-    final limited = _districts.length > 10 ? _districts.sublist(0, 10) : _districts;
-    return FirebaseFirestore.instance
-        .collection(collection)
-        .where('district', whereIn: limited)
-        .snapshots()
-        .map((s) => s.docs);
-  }
-
   Widget _buildOverviewTab() {
     return StreamBuilder<List<QueryDocumentSnapshot>>(
       stream: _multiDistrictStream('health_reports'),
@@ -185,8 +218,8 @@ class _ProvincialOfficerDashboardState
           padding: const EdgeInsets.all(16),
           children: [
             Text('$_province Overview',
-                style:
-                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                style: const TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 16),
             GridView.count(
               crossAxisCount: 2,
@@ -195,10 +228,14 @@ class _ProvincialOfficerDashboardState
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
               children: [
-                _statCard('Total Reports', total, Icons.description, secondaryColor),
-                _statCard('Pending', pending, Icons.hourglass_empty, Colors.orange),
-                _statCard('Escalated', escalated, Icons.priority_high, Colors.red),
-                _statCard('Resolved', resolved, Icons.check_circle, Colors.green),
+                _statCard('Total Reports', total, Icons.description,
+                    secondaryColor),
+                _statCard('Pending', pending, Icons.hourglass_empty,
+                    Colors.orange),
+                _statCard(
+                    'Escalated', escalated, Icons.priority_high, Colors.red),
+                _statCard(
+                    'Resolved', resolved, Icons.check_circle, Colors.green),
               ],
             ),
             const SizedBox(height: 24),
@@ -209,11 +246,12 @@ class _ProvincialOfficerDashboardState
               child: Column(
                 children: byDistrict.entries
                     .map((e) => ListTile(
-                          leading:
-                              const Icon(Icons.location_on, color: primaryColor),
+                          leading: const Icon(Icons.location_on,
+                              color: primaryColor),
                           title: Text(e.key),
-                          trailing:
-                              Text('${e.value}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          trailing: Text('${e.value}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold)),
                         ))
                     .toList(),
               ),
@@ -243,7 +281,8 @@ class _ProvincialOfficerDashboardState
             return Card(
               margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
               child: ListTile(
-                title: Text('${data['animalSpecies'] ?? 'Unknown'} — ${data['district'] ?? ''}'),
+                title: Text(
+                    '${data['animalSpecies'] ?? 'Unknown'} — ${data['district'] ?? ''}'),
                 subtitle: Text('Status: ${data['status'] ?? 'Pending'}'),
               ),
             );
@@ -273,11 +312,14 @@ class _ProvincialOfficerDashboardState
             return Card(
               margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
               child: ListTile(
-                title: Text('${data['district'] ?? ''} — ${data['animalSpecies'] ?? ''}'),
+                title: Text(
+                    '${data['district'] ?? ''} — ${data['animalSpecies'] ?? ''}'),
                 subtitle: Text(data['message'] ?? ''),
                 trailing: Text(
                   active ? 'Active' : 'Resolved',
-                  style: TextStyle(color: active ? Colors.red : Colors.green, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                      color: active ? Colors.red : Colors.green,
+                      fontWeight: FontWeight.bold),
                 ),
               ),
             );
@@ -298,9 +340,12 @@ class _ProvincialOfficerDashboardState
             Icon(icon, color: color, size: 28),
             const SizedBox(height: 8),
             Text('$value',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: color)),
+                style: TextStyle(
+                    fontSize: 24, fontWeight: FontWeight.bold, color: color)),
             const SizedBox(height: 4),
-            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+            Text(label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12)),
           ],
         ),
       ),

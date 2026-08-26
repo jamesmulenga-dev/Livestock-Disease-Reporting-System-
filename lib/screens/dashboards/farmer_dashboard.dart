@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../livestock/register_animal_screen.dart';
 import '../livestock/animal_list_screen.dart';
 import '../reports/my_reports_screen.dart';
+import '../reports/submit_report_screen.dart';
 import '../alerts/alerts_screen.dart';
 import '../auth/login_screen.dart';
 import '../../services/auth_service.dart';
@@ -26,6 +27,39 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
       context,
       MaterialPageRoute(builder: (_) => const LoginScreen()),
     );
+  }
+
+  // Only one FAB lives on the whole screen, and it changes meaning
+  // depending on which tab is active. No FAB on Home or Alerts tabs.
+  Widget? _buildFab() {
+    switch (_currentIndex) {
+      case 1: // Animals tab
+        return FloatingActionButton.extended(
+          heroTag: 'fab_animals',
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const RegisterAnimalScreen()),
+          ),
+          backgroundColor: const Color(0xFF1F4E79),
+          foregroundColor: Colors.white,
+          icon: const Icon(Icons.add),
+          label: const Text('Register Animal'),
+        );
+      case 2: // Reports tab
+        return FloatingActionButton.extended(
+          heroTag: 'fab_reports',
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const SubmitReportScreen()),
+          ),
+          backgroundColor: const Color(0xFF1F4E79),
+          foregroundColor: Colors.white,
+          icon: const Icon(Icons.add),
+          label: const Text('New Report'),
+        );
+      default:
+        return null;
+    }
   }
 
   @override
@@ -56,7 +90,6 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Welcome card
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(20),
@@ -82,8 +115,7 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                       ),
                       Text(
                         'District: $district',
-                        style: const TextStyle(
-                            color: Colors.white70, fontSize: 14),
+                        style: const TextStyle(color: Colors.white70, fontSize: 14),
                       ),
                       const SizedBox(height: 4),
                       Container(
@@ -95,16 +127,13 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                         ),
                         child: const Text(
                           'Farmer',
-                          style: TextStyle(
-                              color: Colors.white, fontSize: 12),
+                          style: TextStyle(color: Colors.white, fontSize: 12),
                         ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 24),
-
-                // Quick stats
                 const Text(
                   'Quick Overview',
                   style: TextStyle(
@@ -116,7 +145,6 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    // Animals count
                     Expanded(
                       child: StreamBuilder<QuerySnapshot>(
                         stream: FirebaseFirestore.instance
@@ -124,8 +152,7 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                             .where('ownerId', isEqualTo: uid)
                             .snapshots(),
                         builder: (context, snapshot) {
-                          final count =
-                              snapshot.data?.docs.length ?? 0;
+                          final count = snapshot.data?.docs.length ?? 0;
                           return _StatCard(
                             icon: Icons.pets,
                             label: 'My Animals',
@@ -136,7 +163,6 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    // Reports count
                     Expanded(
                       child: StreamBuilder<QuerySnapshot>(
                         stream: FirebaseFirestore.instance
@@ -144,8 +170,7 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                             .where('ownerId', isEqualTo: uid)
                             .snapshots(),
                         builder: (context, snapshot) {
-                          final count =
-                              snapshot.data?.docs.length ?? 0;
+                          final count = snapshot.data?.docs.length ?? 0;
                           return _StatCard(
                             icon: Icons.article_outlined,
                             label: 'My Reports',
@@ -156,7 +181,6 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    // Alerts count
                     Expanded(
                       child: StreamBuilder<QuerySnapshot>(
                         stream: FirebaseFirestore.instance
@@ -165,15 +189,12 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                             .where('status', isEqualTo: 'Active')
                             .snapshots(),
                         builder: (context, snapshot) {
-                          final count =
-                              snapshot.data?.docs.length ?? 0;
+                          final count = snapshot.data?.docs.length ?? 0;
                           return _StatCard(
                             icon: Icons.warning_amber_rounded,
                             label: 'Alerts',
                             value: '$count',
-                            color: count > 0
-                                ? Colors.red
-                                : Colors.green,
+                            color: count > 0 ? Colors.red : Colors.green,
                           );
                         },
                       ),
@@ -181,8 +202,6 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                   ],
                 ),
                 const SizedBox(height: 24),
-
-                // Quick actions
                 const Text(
                   'Quick Actions',
                   style: TextStyle(
@@ -207,9 +226,7 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) =>
-                              const RegisterAnimalScreen(),
-                        ),
+                            builder: (_) => const RegisterAnimalScreen()),
                       ),
                     ),
                     _ActionCard(
@@ -246,6 +263,7 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
           const AlertsScreen(),
         ],
       ),
+      floatingActionButton: _buildFab(),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
         selectedItemColor: const Color(0xFF1F4E79),
@@ -279,7 +297,6 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
   }
 }
 
-// ── Stat Card Widget ──────────────────────────────────────────────────────────
 class _StatCard extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -308,11 +325,7 @@ class _StatCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             value,
-            style: TextStyle(
-              color: color,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(color: color, fontSize: 22, fontWeight: FontWeight.bold),
           ),
           Text(
             label,
@@ -325,7 +338,6 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-// ── Action Card Widget ────────────────────────────────────────────────────────
 class _ActionCard extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -358,11 +370,7 @@ class _ActionCard extends StatelessWidget {
             Text(
               label,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: color,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ],
         ),

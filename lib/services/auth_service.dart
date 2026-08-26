@@ -19,6 +19,7 @@ class AuthService {
     required String role,
     required String phone,
     required String district,
+    String? province,
   }) async {
     try {
       // Create user in Firebase Auth
@@ -35,6 +36,7 @@ class AuthService {
         'role': role,
         'phone': phone,
         'district': district,
+        if (province != null && province.isNotEmpty) 'province': province,
         'createdAt': FieldValue.serverTimestamp(),
       });
 

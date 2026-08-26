@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1071492370434",
+    "project_id": "livestock-disease-report-3ea11",
+    "storage_bucket": "livestock-disease-report-3ea11.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1071492370434:android:33107c12f8059d0132571b",
+        "android_client_info": {
+          "package_name": "com.example.livestock_disease_reporting"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCeCkiFCIUVlM6Mr5GYuuzKqg4ycik0M84"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,40 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "livestock-disease-report-3ea11",
+          "appId": "1:1071492370434:android:33107c12f8059d0132571b",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "livestock-disease-report-3ea11",
+          "configurations": {
+            "android": "1:1071492370434:android:33107c12f8059d0132571b",
+            "ios": "1:1071492370434:ios:410ccae97ae4255032571b",
+            "macos": "1:1071492370434:ios:410ccae97ae4255032571b",
+            "web": "1:1071492370434:web:7fa6404c8534d45032571b",
+            "windows": "1:1071492370434:web:0fcdbb14b0e93e9b32571b"
+          }
+        }
+      }
+    }
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "disallowLegacyRuntimeConfig": true,
+      "ignore": [
+        "venv",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ],
+      "runtime": "python314"
+    }
+  ]
+}

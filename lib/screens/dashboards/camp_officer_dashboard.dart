@@ -1,0 +1,428 @@
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import '../auth/login_screen.dart';
+import '../alerts/alerts_screen.dart';
+import '../../services/auth_service.dart';
+
+class CampOfficerDashboard extends StatefulWidget {
+  final Map<String, dynamic> userData;
+  const CampOfficerDashboard({super.key, required this.userData});
+
+  @override
+  State<CampOfficerDashboard> createState() => _CampOfficerDashboardState();
+}
+
+class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
+  final AuthService _authService = AuthService();
+  int _currentIndex = 0;
+
+  Future<void> _signOut() async {
+    await _authService.signOut();
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+    );
+  }
+
+  // Update report status
+  Future<void> _updateReportStatus(String reportId, String status) async {
+    await FirebaseFirestore.instance
+        .collection('health_reports')
+        .doc(reportId)
+        .update({'status': status});
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Report $status successfully'),
+        backgroundColor: Colors.green,
+      ),
+    );
+  }
+
+  Color _getStatusColor(String status) {
+    switch (status) {
+      case 'Pending': return Colors.orange;
+      case 'Verified': return Colors.green;
+      case 'Escalated': return Colors.red;
+      case 'Resolved': return Colors.blue;
+      default: return Colors.grey;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = widget.userData['name'] ?? 'Officer';
+    final district = widget.userData['district'] ?? '';
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF1F4E79),
+        foregroundColor: Colors.white,
+        title: const Text('Camp Officer Dashboard'),
+        elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            onPressed: _signOut,
+          ),
+        ],
+      ),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: [
+
+          // ── Home Tab ────────────────────────────────────────────────────
+          SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Welcome card
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF1F4E79), Color(0xFF2E75B6)],
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.medical_services,
+                          color: Colors.white70, size: 32),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Welcome, $name',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        'District: $district',
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 14),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white24,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Text(
+                          'Camp Animal Health Officer',
+                          style: TextStyle(
+                              color: Colors.white, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // Stats
+                Row(
+                  children: [
+                    Expanded(
+                      child: StreamBuilder<QuerySnapshot>(
+                        stream: FirebaseFirestore.instance
+                            .collection('health_reports')
+                            .where('district', isEqualTo: district)
+                            .where('status', isEqualTo: 'Pending')
+                            .snapshots(),
+                        builder: (context, snapshot) {
+                          final count =
+                              snapshot.data?.docs.length ?? 0;
+                          return _StatCard(
+                            icon: Icons.hourglass_empty,
+                            label: 'Pending',
+                            value: '$count',
+                            color: Colors.orange,
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: StreamBuilder<QuerySnapshot>(
+                        stream: FirebaseFirestore.instance
+                            .collection('health_reports')
+                            .where('district', isEqualTo: district)
+                            .where('status', isEqualTo: 'Verified')
+                            .snapshots(),
+                        builder: (context, snapshot) {
+                          final count =
+                              snapshot.data?.docs.length ?? 0;
+                          return _StatCard(
+                            icon: Icons.check_circle,
+                            label: 'Verified',
+                            value: '$count',
+                            color: Colors.green,
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: StreamBuilder<QuerySnapshot>(
+                        stream: FirebaseFirestore.instance
+                            .collection('health_reports')
+                            .where('district', isEqualTo: district)
+                            .where('status', isEqualTo: 'Escalated')
+                            .snapshots(),
+                        builder: (context, snapshot) {
+                          final count =
+                              snapshot.data?.docs.length ?? 0;
+                          return _StatCard(
+                            icon: Icons.warning,
+                            label: 'Escalated',
+                            value: '$count',
+                            color: Colors.red,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // ── All Reports Tab ──────────────────────────────────────────────
+          StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance
+                .collection('health_reports')
+                .where('district', isEqualTo: district)
+                .orderBy('createdAt', descending: true)
+                .snapshots(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                return const Center(
+                  child: Text('No reports in your district yet'),
+                );
+              }
+
+              final reports = snapshot.data!.docs;
+
+              return ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: reports.length,
+                itemBuilder: (context, index) {
+                  final data =
+                      reports[index].data() as Map<String, dynamic>;
+                  final reportId = reports[index].id;
+                  final status = data['status'] ?? 'Pending';
+                  final species = data['animalSpecies'] ?? 'Unknown';
+                  final symptoms =
+                      List<String>.from(data['symptoms'] ?? []);
+                  final ownerName = data['ownerName'] ?? 'Unknown';
+                  final affected = data['affectedAnimals'] ?? 1;
+                  final createdAt = data['createdAt']?.toDate();
+
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    elevation: 2,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Header
+                          Row(
+                            mainAxisAlignment:
+                                MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '$species — $ownerName',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                  color: Color(0xFF1F4E79),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: _getStatusColor(status)
+                                      .withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                      color: _getStatusColor(status)),
+                                ),
+                                child: Text(
+                                  status,
+                                  style: TextStyle(
+                                    color: _getStatusColor(status),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '$affected animal(s) affected',
+                            style: TextStyle(
+                                color: Colors.grey[600], fontSize: 13),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            children: symptoms
+                                .take(2)
+                                .map((s) => Chip(
+                                      label: Text(s,
+                                          style: const TextStyle(
+                                              fontSize: 11)),
+                                      padding: EdgeInsets.zero,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ))
+                                .toList(),
+                          ),
+                          if (createdAt != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              '${createdAt.day}/${createdAt.month}/${createdAt.year}',
+                              style: TextStyle(
+                                  color: Colors.grey[400], fontSize: 11),
+                            ),
+                          ],
+
+                          // Action buttons — only show if Pending
+                          if (status == 'Pending') ...[
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => _updateReportStatus(
+                                        reportId, 'Verified'),
+                                    icon: const Icon(Icons.check,
+                                        size: 16),
+                                    label: const Text('Verify'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.green,
+                                      side: const BorderSide(
+                                          color: Colors.green),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => _updateReportStatus(
+                                        reportId, 'Escalated'),
+                                    icon: const Icon(Icons.arrow_upward,
+                                        size: 16),
+                                    label: const Text('Escalate'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.red,
+                                      side: const BorderSide(
+                                          color: Colors.red),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+
+          // ── Alerts Tab ───────────────────────────────────────────────────
+          const AlertsScreen(),
+        ],
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentIndex,
+        selectedItemColor: const Color(0xFF1F4E79),
+        unselectedItemColor: Colors.grey,
+        type: BottomNavigationBarType.fixed,
+        onTap: (index) => setState(() => _currentIndex = index),
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.home_outlined),
+            activeIcon: Icon(Icons.home),
+            label: 'Home',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.article_outlined),
+            activeIcon: Icon(Icons.article),
+            label: 'All Reports',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.warning_amber_outlined),
+            activeIcon: Icon(Icons.warning_amber_rounded),
+            label: 'Alerts',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Stat Card ─────────────────────────────────────────────────────────────────
+class _StatCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+
+  const _StatCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 24),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: TextStyle(
+              color: color,
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          Text(
+            label,
+            style: TextStyle(color: color, fontSize: 11),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'farmer_dashboard.dart';
 import 'camp_officer_dashboard.dart';
 import 'district_officer_dashboard.dart';
+import 'provincial_officer_dashboard.dart';
 import 'national_admin_dashboard.dart';
 
 class RoleRouter extends StatefulWidget {
@@ -70,7 +71,7 @@ class _RoleRouterState extends State<RoleRouter> {
       case 'District Veterinary Officer':
         return DistrictOfficerDashboard(userData: _userData);
       case 'Provincial Officer':
-        return DistrictOfficerDashboard(userData: _userData);
+        return ProvincialOfficerDashboard(userData: _userData);
       case 'National Administrator':
         return NationalAdminDashboard(userData: _userData);
       default:

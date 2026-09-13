@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'record_vaccination_screen.dart';
 
 class AnimalHealthHistoryScreen extends StatelessWidget {
   final String animalId;
@@ -16,61 +17,140 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: primaryColor,
-        title: const Text(
-          'Health History',
-          style: TextStyle(color: Colors.white),
-        ),
-        iconTheme: const IconThemeData(color: Colors.white),
-      ),
-      body: Column(
-        children: [
-          _buildAnimalHeader(),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('health_reports')
-                  .where('animalId', isEqualTo: animalId)
-                  .orderBy('createdAt', descending: true)
-                  .snapshots(),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snapshot.hasError) {
-                  return Center(child: Text('Error: ${snapshot.error}'));
-                }
-
-                final docs = snapshot.data?.docs ?? [];
-                if (docs.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'No health reports have been submitted for this animal yet.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey),
-                      ),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: docs.length,
-                  itemBuilder: (context, index) {
-                    final data = docs[index].data() as Map<String, dynamic>;
-                    final isLast = index == docs.length - 1;
-                    return _timelineEntry(data, isLast);
-                  },
-                );
-              },
-            ),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: primaryColor,
+          title: const Text(
+            'Health History',
+            style: TextStyle(color: Colors.white),
           ),
-        ],
+          iconTheme: const IconThemeData(color: Colors.white),
+          bottom: const TabBar(
+            indicatorColor: Colors.white,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            tabs: [
+              Tab(icon: Icon(Icons.medical_information), text: 'Health Reports'),
+              Tab(icon: Icon(Icons.vaccines), text: 'Vaccinations'),
+            ],
+          ),
+        ),
+        body: Column(
+          children: [
+            _buildAnimalHeader(),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _buildHealthReportsTab(),
+                  _buildVaccinationsTab(),
+                ],
+              ),
+            ),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          backgroundColor: primaryColor,
+          foregroundColor: Colors.white,
+          icon: const Icon(Icons.vaccines),
+          label: const Text('Record Vaccination'),
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => RecordVaccinationScreen(
+                  animalId: animalId,
+                  animalData: animalData,
+                ),
+              ),
+            );
+          },
+        ),
       ),
+    );
+  }
+
+  Widget _buildHealthReportsTab() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('health_reports')
+          .where('animalId', isEqualTo: animalId)
+          .orderBy('createdAt', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        }
+
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'No health reports have been submitted for this animal yet.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+          );
+        }
+
+        return ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: docs.length,
+          itemBuilder: (context, index) {
+            final data = docs[index].data() as Map<String, dynamic>;
+            final isLast = index == docs.length - 1;
+            return _timelineEntry(data, isLast);
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildVaccinationsTab() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('vaccinations')
+          .where('animalId', isEqualTo: animalId)
+          .orderBy('dateAdministered', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        }
+
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'No vaccinations have been recorded for this animal yet.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+          );
+        }
+
+        return ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: docs.length,
+          itemBuilder: (context, index) {
+            final data = docs[index].data() as Map<String, dynamic>;
+            return _vaccinationEntry(data);
+          },
+        );
+      },
     );
   }
 
@@ -166,7 +246,6 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Timeline rail
           Column(
             children: [
               Container(
@@ -195,7 +274,6 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(width: 12),
-          // Report card
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 16),
@@ -268,6 +346,100 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _vaccinationEntry(Map<String, dynamic> data) {
+    final vaccineName = data['vaccineName'] ?? 'Unknown';
+    final batchNumber = data['batchNumber'] ?? 'N/A';
+    final doseNumber = data['doseNumber'] ?? 1;
+    final dateAdministered =
+        (data['dateAdministered'] as Timestamp?)?.toDate();
+    final nextDueDate = (data['nextDueDate'] as Timestamp?)?.toDate();
+
+    String statusLabel;
+    Color statusColor;
+    final now = DateTime.now();
+
+    if (nextDueDate == null) {
+      statusLabel = 'Course Complete';
+      statusColor = Colors.green;
+    } else if (nextDueDate.isBefore(now)) {
+      statusLabel = 'Overdue';
+      statusColor = Colors.red;
+    } else if (nextDueDate.difference(now).inDays <= 7) {
+      statusLabel = 'Due Soon';
+      statusColor = Colors.orange;
+    } else {
+      statusLabel = 'Scheduled';
+      statusColor = Colors.blue;
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 1.5,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    '$vaccineName (Dose $doseNumber)',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: primaryColor,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: statusColor.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    statusLabel,
+                    style: TextStyle(
+                      color: statusColor,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text('Batch Number: $batchNumber',
+                style: const TextStyle(fontSize: 13)),
+            if (dateAdministered != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Administered: ${dateAdministered.day}/${dateAdministered.month}/${dateAdministered.year}',
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ),
+            if (nextDueDate != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Next due: ${nextDueDate.day}/${nextDueDate.month}/${nextDueDate.year}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: statusColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

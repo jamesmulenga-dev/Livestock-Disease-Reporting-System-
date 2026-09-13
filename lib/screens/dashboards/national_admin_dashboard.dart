@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../auth/login_screen.dart';
 
 class NationalAdminDashboard extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -32,7 +33,11 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
     super.dispose();
   }
 
-  Future<void> _signOut() async {
+    Future<void> _signOut() async {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
     await FirebaseAuth.instance.signOut();
   }
 

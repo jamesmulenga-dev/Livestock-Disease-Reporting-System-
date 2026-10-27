@@ -16,7 +16,6 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
 
   static const Color primaryColor = Color(0xFF1F4E79);
   static const Color secondaryColor = Color(0xFF2E75B6);
-  static const List<String> mammalSpecies = ['Cattle', 'Goat', 'Sheep', 'Pig'];
 
   @override
   Widget build(BuildContext context) {
@@ -343,12 +342,16 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
     final doseNumber = data['doseNumber'] ?? 1;
     final dateAdministered = (data['dateAdministered'] as Timestamp?)?.toDate();
     final nextDueDate = (data['nextDueDate'] as Timestamp?)?.toDate();
+    final superseded = data['superseded'] == true;
 
     String statusLabel;
     Color statusColor;
     final now = DateTime.now();
 
-    if (nextDueDate == null) {
+    if (superseded) {
+      statusLabel = 'Completed';
+      statusColor = Colors.green;
+    } else if (nextDueDate == null) {
       statusLabel = 'Course Complete';
       statusColor = Colors.green;
     } else if (nextDueDate.isBefore(now)) {
@@ -395,7 +398,7 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Text('Batch Number: $batchNumber', style: const TextStyle(fontSize: 13)),
+            Text('Vaccine lot number: $batchNumber', style: const TextStyle(fontSize: 13)),
             if (dateAdministered != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -404,7 +407,7 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ),
-            if (nextDueDate != null)
+            if (nextDueDate != null && !superseded)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../services/notification_service.dart';
 import 'farmer_dashboard.dart';
 import 'camp_officer_dashboard.dart';
 import 'district_officer_dashboard.dart';
@@ -38,6 +39,26 @@ class _RoleRouterState extends State<RoleRouter> {
         _role = _userData['role'] ?? 'Farmer';
         _isLoading = false;
       });
+
+      // Notification setup for every role: saves the FCM token (used by
+      // vaccination reminders) and subscribes to the district topic (used
+      // by outbreak alerts).
+      await _setupNotifications();
+    }
+  }
+
+  Future<void> _setupNotifications() async {
+    if (!mounted) return;
+    try {
+      final notificationService = NotificationService();
+      await notificationService.initialize(context);
+
+      final district = (_userData['district'] as String?) ?? '';
+      if (district.isNotEmpty) {
+        await notificationService.subscribeToDistrict(district);
+      }
+    } catch (e) {
+      debugPrint('Error setting up notifications: $e');
     }
   }
 

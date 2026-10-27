@@ -85,16 +85,30 @@ class _RecordVaccinationScreenState extends State<RecordVaccinationScreen> {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       final vaccineId = _selectedVaccine!['id'] as String;
       final vaccineName = _selectedVaccine!['name'] as String;
-      final vaccineType = _selectedVaccine!['type'] as String; // 'recurring' or 'course'
+      final vaccineType = _selectedVaccine!['type'] as String;
 
-      // Find out how many doses of this exact vaccine this animal already has,
-      // so we know whether this is dose 1, 2, 3...
-      final existingDoses = await FirebaseFirestore.instance
+      // Load all of this animal's vaccination records once. The set is small,
+      // and filtering here avoids needing extra Firestore indexes.
+      final animalVaccinations = await FirebaseFirestore.instance
           .collection('vaccinations')
           .where('animalId', isEqualTo: widget.animalId)
-          .where('vaccineId', isEqualTo: vaccineId)
           .get();
-      final doseNumber = existingDoses.docs.length + 1;
+
+      // Dose number = how many doses of this exact vaccine already exist + 1
+      final sameVaccineCount = animalVaccinations.docs
+          .where((d) => d.data()['vaccineId'] == vaccineId)
+          .length;
+      final doseNumber = sameVaccineCount + 1;
+
+      // Earlier records still waiting on a due date for this vaccine (or the
+      // placeholder first-round records created at birth, which have no
+      // vaccineId yet) are now closed out so they stop sending reminders.
+      final toSupersede = animalVaccinations.docs.where((d) {
+        final m = d.data();
+        final pending = m['nextDueDate'] != null && m['superseded'] != true;
+        final matches = m['vaccineId'] == vaccineId || m['vaccineId'] == null;
+        return pending && matches;
+      }).toList();
 
       // Work out the next due date based on vaccine type.
       DateTime? nextDueDate;
@@ -111,13 +125,9 @@ class _RecordVaccinationScreenState extends State<RecordVaccinationScreen> {
           final daysAfter = nextDoseEntry.first['daysAfterPrevious'] as int;
           nextDueDate = _dateAdministered.add(Duration(days: daysAfter));
         }
-        // If there's no next dose in the schedule, the course is complete
-        // and nextDueDate stays null — no further reminder will be generated.
+        // No next dose in the schedule = course complete, nextDueDate stays null.
       }
 
-      // Fetch the owning farmer's district, so this record is visible to
-      // the correct Camp/District Officer dashboards, same pattern as
-      // health_reports.
       final ownerId = widget.animalData['ownerId'] as String? ?? uid;
       final ownerDoc = await FirebaseFirestore.instance
           .collection('users')
@@ -125,7 +135,10 @@ class _RecordVaccinationScreenState extends State<RecordVaccinationScreen> {
           .get();
       final district = ownerDoc.data()?['district'] as String? ?? '';
 
-      await FirebaseFirestore.instance.collection('vaccinations').add({
+      final batch = FirebaseFirestore.instance.batch();
+      final newRef = FirebaseFirestore.instance.collection('vaccinations').doc();
+
+      batch.set(newRef, {
         'animalId': widget.animalId,
         'ownerId': ownerId,
         'district': district,
@@ -137,9 +150,16 @@ class _RecordVaccinationScreenState extends State<RecordVaccinationScreen> {
         'nextDueDate':
             nextDueDate != null ? Timestamp.fromDate(nextDueDate) : null,
         'administeredBy': uid,
-        'reminderSent': false,
+        'remindersSent': [],
+        'superseded': false,
         'createdAt': FieldValue.serverTimestamp(),
       });
+
+      for (final d in toSupersede) {
+        batch.update(d.reference, {'superseded': true});
+      }
+
+      await batch.commit();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

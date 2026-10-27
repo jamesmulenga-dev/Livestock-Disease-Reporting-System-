@@ -23,31 +23,25 @@ class _RecordBirthScreenState extends State<RecordBirthScreen> {
 
   final _formKey = GlobalKey<FormState>();
   final _numberBornController = TextEditingController();
+  final _avgWeightController = TextEditingController();
   DateTime _deliveryDate = DateTime.now();
-  bool _recordIndividualWeights = false;
-  List<TextEditingController> _weightControllers = [];
   bool _saving = false;
 
   @override
   void dispose() {
     _numberBornController.dispose();
-    for (final c in _weightControllers) {
-      c.dispose();
-    }
+    _avgWeightController.dispose();
     super.dispose();
   }
 
-  void _updateWeightFields(String value) {
-    final n = int.tryParse(value) ?? 0;
-    setState(() {
-      _weightControllers = List.generate(
-        n,
-        (i) => i < _weightControllers.length
-            ? _weightControllers[i]
-            : TextEditingController(),
-      );
-    });
-  }
+  String _fmt(DateTime d) => '${d.day}/${d.month}/${d.year}';
+
+  // Monday of the week containing [d], with no time part.
+  DateTime _weekStart(DateTime d) =>
+      DateTime(d.year, d.month, d.day - (d.weekday - 1));
+
+  String _weekKey(DateTime ws) =>
+      '${ws.year}-${ws.month.toString().padLeft(2, '0')}-${ws.day.toString().padLeft(2, '0')}';
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -64,17 +58,18 @@ class _RecordBirthScreenState extends State<RecordBirthScreen> {
     setState(() => _saving = true);
 
     try {
+      final db = FirebaseFirestore.instance;
       final uid = FirebaseAuth.instance.currentUser?.uid;
       final ownerId = widget.animalData['ownerId'] as String? ?? uid;
       final species = widget.animalData['species'] as String? ?? '';
       final numberBorn = int.parse(_numberBornController.text.trim());
+      final avgWeight = double.tryParse(_avgWeightController.text.trim());
 
-      final ownerDoc =
-          await FirebaseFirestore.instance.collection('users').doc(ownerId).get();
+      final ownerDoc = await db.collection('users').doc(ownerId).get();
       final district = ownerDoc.data()?['district'] as String? ?? '';
 
-      // Look up this species' first-vaccination window
-      final speciesSnap = await FirebaseFirestore.instance
+      // First-vaccination window for this species (midpoint is used).
+      final speciesSnap = await db
           .collection('species_reference')
           .where('species', isEqualTo: species)
           .limit(1)
@@ -90,70 +85,90 @@ class _RecordBirthScreenState extends State<RecordBirthScreen> {
       final firstVaccinationDue =
           _deliveryDate.add(Duration(days: (midWeeks * 7).round()));
 
-      final offspring = <Map<String, dynamic>>[];
-      final batch = FirebaseFirestore.instance.batch();
-      final litterCode = 'LITTER-${DateTime.now().millisecondsSinceEpoch}';
+      // One batch per farmer + species + week. The deterministic ID is what
+      // lets births in the same week find and join the same batch.
+      final weekStart = _weekStart(_deliveryDate);
+      final weekKey = _weekKey(weekStart);
+      final batchId = '${ownerId}_${species.toLowerCase()}_$weekKey';
+      final batchRef = db.collection('batches').doc(batchId);
+      final pregnancyRef = db.collection('pregnancies').doc(widget.pregnancyId);
 
-      for (int i = 0; i < numberBorn; i++) {
-        final tempId = '$litterCode-${i + 1}';
-        final weight = _recordIndividualWeights && i < _weightControllers.length
-            ? double.tryParse(_weightControllers[i].text.trim())
-            : null;
+      final birthEntry = <String, dynamic>{
+        'motherAnimalId': widget.animalId,
+        'pregnancyId': widget.pregnancyId,
+        'numberBorn': numberBorn,
+        'deliveryDate': Timestamp.fromDate(_deliveryDate),
+        'avgWeightKg': avgWeight,
+      };
 
-        offspring.add({'tempId': tempId, 'weight': weight});
+      final total = await db.runTransaction<int>((tx) async {
+        final batchSnap = await tx.get(batchRef);
+        int newTotal;
 
-        // Register each offspring as its own animal record, linked back to
-        // the mother, so it gets its own full traceability going forward.
-        final animalRef = FirebaseFirestore.instance.collection('animals').doc();
-        batch.set(animalRef, {
-          'species': species,
-          'breed': widget.animalData['breed'] ?? 'Unknown',
-          'sex': 'Unknown',
-          'tagNumber': tempId,
-          'ownerId': ownerId,
-          'motherAnimalId': widget.animalId,
-          'registeredViaFarrowing': true,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+        if (batchSnap.exists) {
+          // Same week, same species: add to the existing batch. The
+          // vaccination reminder already exists, so no new one is created.
+          final current =
+              (batchSnap.data()?['animalCount'] as num?)?.toInt() ?? 0;
+          newTotal = current + numberBorn;
+          tx.update(batchRef, {
+            'animalCount': newTotal,
+            'births': FieldValue.arrayUnion([birthEntry]),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        } else {
+          newTotal = numberBorn;
+          tx.set(batchRef, {
+            'ownerId': ownerId,
+            'district': district,
+            'species': species,
+            'weekStart': Timestamp.fromDate(weekStart),
+            'weekKey': weekKey,
+            'animalCount': newTotal,
+            'births': [birthEntry],
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
 
-        // Schedule a first-round vaccination reminder for this offspring.
-        // The specific vaccine is chosen later by whoever administers it,
-        // via the normal Record Vaccination screen — this just makes sure
-        // the due date shows up in the reminder pipeline automatically.
-        final vaccinationRef =
-            FirebaseFirestore.instance.collection('vaccinations').doc();
-        batch.set(vaccinationRef, {
-          'animalId': animalRef.id,
-          'ownerId': ownerId,
-          'district': district,
-          'vaccineId': null,
-          'vaccineName': 'First-round vaccination (species TBD)',
-          'batchNumber': null,
-          'doseNumber': 1,
-          'dateAdministered': null,
-          'nextDueDate': Timestamp.fromDate(firstVaccinationDue),
-          'administeredBy': null,
-          'reminderSent': false,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-      }
+          // One first-round vaccination reminder for the whole batch.
+          final vaccinationRef = db.collection('vaccinations').doc();
+          tx.set(vaccinationRef, {
+            'animalId': null,
+            'batchId': batchId,
+            'scope': 'batch',
+            'ownerId': ownerId,
+            'district': district,
+            'species': species,
+            'vaccineId': null,
+            'vaccineName': 'First-round vaccination',
+            'batchNumber': null,
+            'doseNumber': 1,
+            'animalsVaccinated': null,
+            'dateAdministered': null,
+            'nextDueDate': Timestamp.fromDate(firstVaccinationDue),
+            'administeredBy': null,
+            'remindersSent': [],
+            'superseded': false,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+        }
 
-      batch.update(
-        FirebaseFirestore.instance.collection('pregnancies').doc(widget.pregnancyId),
-        {
+        tx.update(pregnancyRef, {
           'status': 'Delivered',
           'actualDeliveryDate': Timestamp.fromDate(_deliveryDate),
           'numberBorn': numberBorn,
-          'offspring': offspring,
-        },
-      );
+          'avgWeightKg': avgWeight,
+          'batchId': batchId,
+        });
 
-      await batch.commit();
+        return newTotal;
+      });
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Birth recorded and offspring registered'),
+          SnackBar(
+            content: Text(
+                'Birth recorded. This week\'s $species batch now has $total animals.'),
             backgroundColor: Colors.green,
           ),
         );
@@ -172,6 +187,9 @@ class _RecordBirthScreenState extends State<RecordBirthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final species = widget.animalData['species'] ?? 'animals';
+    final weekStart = _weekStart(_deliveryDate);
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: primaryColor,
@@ -193,9 +211,7 @@ class _RecordBirthScreenState extends State<RecordBirthScreen> {
                     border: OutlineInputBorder(),
                     suffixIcon: Icon(Icons.calendar_today),
                   ),
-                  child: Text(
-                    '${_deliveryDate.day}/${_deliveryDate.month}/${_deliveryDate.year}',
-                  ),
+                  child: Text(_fmt(_deliveryDate)),
                 ),
               ),
               const SizedBox(height: 16),
@@ -206,7 +222,6 @@ class _RecordBirthScreenState extends State<RecordBirthScreen> {
                   labelText: 'Number Born',
                   border: OutlineInputBorder(),
                 ),
-                onChanged: _updateWeightFields,
                 validator: (val) {
                   if (val == null || val.isEmpty) return 'Please enter a number';
                   final n = int.tryParse(val);
@@ -214,33 +229,23 @@ class _RecordBirthScreenState extends State<RecordBirthScreen> {
                   return null;
                 },
               ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Record individual weights'),
-                value: _recordIndividualWeights,
-                onChanged: (val) => setState(() => _recordIndividualWeights = val),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _avgWeightController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Average birth weight in kg (optional)',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (val) {
+                  if (val == null || val.isEmpty) return null;
+                  final w = double.tryParse(val);
+                  if (w == null || w <= 0) return 'Enter a valid weight';
+                  return null;
+                },
               ),
-              if (_recordIndividualWeights && _weightControllers.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                ..._weightControllers.asMap().entries.map((entry) {
-                  final i = entry.key;
-                  final controller = entry.value;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: TextFormField(
-                      controller: controller,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: 'Offspring ${i + 1} weight (kg)',
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                  );
-                }),
-              ],
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -248,11 +253,11 @@ class _RecordBirthScreenState extends State<RecordBirthScreen> {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: Colors.amber),
                 ),
-                child: const Text(
-                  'Each offspring will be registered as its own animal record '
-                  'and scheduled for a first-round vaccination reminder '
-                  'automatically.',
-                  style: TextStyle(fontSize: 12),
+                child: Text(
+                  'All $species born in the week starting ${_fmt(weekStart)} '
+                  'are tracked together as one batch with one vaccination '
+                  'schedule. Individual animal records are not created.',
+                  style: const TextStyle(fontSize: 12),
                 ),
               ),
               const SizedBox(height: 24),

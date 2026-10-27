@@ -1,9 +1,8 @@
 import json
-import numpy as np
-from datetime import datetime, timedelta
-from firebase_functions import https_fn, firestore_fn
-from firebase_admin import initialize_app, firestore
-from sklearn.ensemble import IsolationForest
+import re
+from datetime import datetime, timedelta, timezone
+from firebase_functions import https_fn, firestore_fn, scheduler_fn
+from firebase_admin import initialize_app, firestore, messaging
 
 initialize_app()
 
@@ -14,6 +13,11 @@ def analyse_report(event: firestore_fn.Event) -> None:
     Analyses recent reports from the same district using
     Isolation Forest to detect anomalies (outbreaks).
     """
+    # Heavy libraries are imported here, not at the top of the file, so that
+    # Firebase can load this file quickly during deployment.
+    import numpy as np
+    from sklearn.ensemble import IsolationForest
+
     db = firestore.client()
 
     # Get the new report data
@@ -110,11 +114,25 @@ def analyse_report(event: firestore_fn.Event) -> None:
         )
 
 
+def _district_topic(district):
+    """
+    Builds the FCM topic name for a district. This must match the app's
+    NotificationService.subscribeToDistrict exactly:
+    lowercase, spaces to underscores, strip anything else.
+    """
+    return re.sub(r"[^a-z0-9_]", "", district.lower().replace(" ", "_"))
+
+
 def _create_alert(db, district, report_data, report_id,
                   method, anomaly_score, reports_count):
-    """Creates an outbreak alert in Firestore."""
+    """Creates an outbreak alert in Firestore and pushes it to the district."""
 
     alert_ref = db.collection("alerts").document()
+    message_text = (
+        f"Potential disease outbreak detected in {district}. "
+        f"{reports_count} reports recorded in the last 7 days. "
+        f"Immediate veterinary attention required."
+    )
     alert_ref.set({
         "district": district,
         "triggerReportId": report_id,
@@ -129,11 +147,200 @@ def _create_alert(db, district, report_data, report_id,
         "reportsInDistrict": reports_count,
         "status": "Active",
         "createdAt": firestore.SERVER_TIMESTAMP,
-        "message": (
-            f"Potential disease outbreak detected in {district}. "
-            f"{reports_count} reports recorded in the last 7 days. "
-            f"Immediate veterinary attention required."
-        ),
+        "message": message_text,
     })
 
     print(f"Alert created for district: {district}")
+
+    # Push to every device subscribed to this district's topic.
+    # A failure here must never undo or block the alert itself.
+    topic = _district_topic(district)
+    if not topic:
+        return
+    try:
+        messaging.send(messaging.Message(
+            notification=messaging.Notification(
+                title=f"Outbreak alert: {district}",
+                body=message_text,
+            ),
+            data={
+                "type": "outbreak_alert",
+                "alertId": alert_ref.id,
+                "district": district,
+            },
+            topic=topic,
+        ))
+        print(f"Outbreak push sent to topic: {topic}")
+    except Exception as e:
+        print(f"Outbreak push failed for topic {topic}: {e}")
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# Vaccination reminders
+# ══════════════════════════════════════════════════════════════════════════
+
+# Days before the due date at which a reminder goes out (0 = due today).
+REMINDER_STAGES = [7, 3, 1, 0]
+
+# Zambia is UTC+2 all year (no daylight saving), so a fixed offset is safe.
+LUSAKA_TZ = timezone(timedelta(hours=2))
+
+
+def _stage_for(days_left):
+    """Returns the reminder stage a record currently falls into, or None."""
+    for stage in sorted(REMINDER_STAGES):   # 0, 1, 3, 7
+        if days_left <= stage:
+            return stage
+    return None
+
+
+def _friendly_week(week_key):
+    """'2026-10-26' -> '26 Oct 2026'. Falls back to the raw value."""
+    try:
+        return datetime.strptime(week_key, "%Y-%m-%d").strftime("%d %b %Y")
+    except (TypeError, ValueError):
+        return str(week_key)
+
+
+def _reminder_text(vaccine_name, label, days_left):
+    if days_left > 1:
+        return ("Vaccination reminder",
+                f"{vaccine_name} for {label} is due in {days_left} days.")
+    if days_left == 1:
+        return ("Vaccination reminder",
+                f"{vaccine_name} for {label} is due tomorrow.")
+    if days_left == 0:
+        return ("Vaccination due today",
+                f"{vaccine_name} for {label} is due today.")
+    return ("Vaccination overdue",
+            f"{vaccine_name} for {label} is overdue by {abs(days_left)} day(s).")
+
+
+@scheduler_fn.on_schedule(
+    schedule="every day 07:00",
+    timezone=scheduler_fn.Timezone("Africa/Lusaka"),
+)
+def send_vaccination_reminders(event: scheduler_fn.ScheduledEvent) -> None:
+    """
+    Runs daily. Finds vaccination records due within the next 7 days (or
+    overdue by up to 14 days), and sends one push notification to the owner
+    for each reminder stage not yet sent. Records can belong to a single
+    animal or to a weekly batch of animals.
+    """
+    db = firestore.client()
+    now = datetime.now(timezone.utc)
+    today_local = datetime.now(LUSAKA_TZ).date()
+
+    window_start = now - timedelta(days=14)
+    window_end = now + timedelta(days=7)
+
+    docs = db.collection("vaccinations") \
+        .where("nextDueDate", ">=", window_start) \
+        .where("nextDueDate", "<=", window_end) \
+        .stream()
+
+    owner_cache = {}
+    animal_cache = {}
+    batch_cache = {}
+    sent_count = 0
+
+    for doc in docs:
+        data = doc.to_dict()
+
+        # Skip records that were closed out by a later dose being recorded.
+        if data.get("superseded") is True:
+            continue
+
+        batch_id = data.get("batchId")
+        animal_id = data.get("animalId")
+
+        # Legacy placeholders: before batches existed, a birth created one
+        # placeholder per newborn animal (no vaccine chosen, no batch). They
+        # would each send their own push, so they are ignored.
+        if not batch_id and data.get("vaccineId") is None:
+            continue
+
+        if not batch_id and not animal_id:
+            continue
+
+        due = data.get("nextDueDate")
+        if due is None:
+            continue
+
+        days_left = (due.astimezone(LUSAKA_TZ).date() - today_local).days
+        stage = _stage_for(days_left)
+        if stage is None:
+            continue
+
+        already_sent = data.get("remindersSent", [])
+        if stage in already_sent:
+            continue
+
+        owner_id = data.get("ownerId")
+        if not owner_id:
+            continue
+
+        # Owner's FCM token (saved by the app's NotificationService)
+        if owner_id not in owner_cache:
+            owner_doc = db.collection("users").document(owner_id).get()
+            owner_cache[owner_id] = (
+                owner_doc.to_dict().get("fcmToken") if owner_doc.exists else None
+            )
+        token = owner_cache[owner_id]
+
+        # A readable description of what the reminder is about
+        if batch_id:
+            if batch_id not in batch_cache:
+                batch_doc = db.collection("batches").document(batch_id).get()
+                batch_cache[batch_id] = batch_doc.to_dict() if batch_doc.exists else {}
+            batch = batch_cache[batch_id]
+            label = (
+                f"{batch.get('species', 'Animal')} batch, week of "
+                f"{_friendly_week(batch.get('weekKey'))} "
+                f"({batch.get('animalCount', '?')} animals)"
+            )
+        else:
+            if animal_id not in animal_cache:
+                animal_doc = db.collection("animals").document(animal_id).get()
+                animal_cache[animal_id] = animal_doc.to_dict() if animal_doc.exists else {}
+            animal = animal_cache[animal_id]
+            label = (
+                f"{animal.get('species', 'Animal')} "
+                f"(Tag {animal.get('tagNumber', 'N/A')})"
+            )
+
+        title, body = _reminder_text(
+            data.get("vaccineName", "Vaccination"), label, days_left
+        )
+
+        payload = {"type": "vaccination_reminder", "vaccinationId": doc.id}
+        if batch_id:
+            payload["batchId"] = str(batch_id)
+        if animal_id:
+            payload["animalId"] = str(animal_id)
+
+        status = "sent"
+        if not token:
+            status = "no_token"
+        else:
+            try:
+                messaging.send(messaging.Message(
+                    notification=messaging.Notification(title=title, body=body),
+                    data=payload,
+                    token=token,
+                ))
+                sent_count += 1
+            except messaging.UnregisteredError:
+                status = "stale_token"
+            except Exception as e:
+                # Leave the stage unmarked so tomorrow's run retries it.
+                print(f"Failed to send reminder for {doc.id}: {e}")
+                continue
+
+        doc.reference.update({
+            "remindersSent": firestore.ArrayUnion([stage]),
+            "lastReminderStatus": status,
+            "lastReminderAt": firestore.SERVER_TIMESTAMP,
+        })
+
+    print(f"Vaccination reminders: {sent_count} notification(s) sent")

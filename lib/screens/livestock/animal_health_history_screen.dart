@@ -1,8 +1,65 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../../models/batch_helpers.dart';
+import 'batch_detail_screen.dart';
 import 'record_vaccination_screen.dart';
 import 'record_pregnancy_screen.dart';
 import 'record_birth_screen.dart';
+
+// ── Shared helpers ────────────────────────────────────────────────────────
+
+String _ageText(Map<String, dynamic> data) {
+  final born = (data['birthDate'] as Timestamp?)?.toDate();
+  if (born == null) {
+    final months = data['age'];
+    return months == null ? 'Age not recorded' : '$months months';
+  }
+  final days = DateTime.now().difference(born).inDays;
+  if (days < 14) return '$days days old';
+  if (days < 84) return '${days ~/ 7} weeks old';
+  return '${days ~/ 30} months old';
+}
+
+int _tagNumberOf(String tag) {
+  final m = RegExp(r'(\d+)$').firstMatch(tag);
+  return m != null ? int.parse(m.group(1)!) : 0;
+}
+
+// One line describing an animal's vaccination status, from its own records.
+String _vaccinationSummary(String animalId, List<Map<String, dynamic>> records) {
+  Map<String, dynamic>? latest;
+  DateTime? latestDate;
+  DateTime? nextDue;
+
+  for (final m in records) {
+    if (m['animalId'] != animalId) continue;
+
+    final given = (m['dateAdministered'] as Timestamp?)?.toDate();
+    if (given != null && (latestDate == null || given.isAfter(latestDate))) {
+      latest = m;
+      latestDate = given;
+    }
+
+    final due = (m['nextDueDate'] as Timestamp?)?.toDate();
+    if (due != null &&
+        m['superseded'] != true &&
+        (nextDue == null || due.isBefore(nextDue))) {
+      nextDue = due;
+    }
+  }
+
+  if (latest == null && nextDue == null) return 'No vaccinations yet';
+
+  final parts = <String>[];
+  if (latest != null && latestDate != null) {
+    parts.add('${latest['vaccineName'] ?? 'Vaccine'} on ${fmtDate(latestDate)}');
+  }
+  if (nextDue != null) parts.add('next due ${fmtDate(nextDue)}');
+  return parts.join('  •  ');
+}
+
+// ── Screen ────────────────────────────────────────────────────────────────
 
 class AnimalHealthHistoryScreen extends StatelessWidget {
   final String animalId;
@@ -19,14 +76,19 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Only the owner can record things. Officers see the same history,
+    // read-only.
+    final isOwner =
+        animalData['ownerId'] == FirebaseAuth.instance.currentUser?.uid;
+
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: primaryColor,
-          title: const Text(
-            'Health History',
-            style: TextStyle(color: Colors.white),
+          title: Text(
+            isOwner ? 'Health History' : 'Health History (view only)',
+            style: const TextStyle(color: Colors.white),
           ),
           iconTheme: const IconThemeData(color: Colors.white),
           bottom: const TabBar(
@@ -38,6 +100,7 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
               Tab(icon: Icon(Icons.medical_information), text: 'Health Reports'),
               Tab(icon: Icon(Icons.vaccines), text: 'Vaccinations'),
               Tab(icon: Icon(Icons.pregnant_woman), text: 'Pregnancy'),
+              Tab(icon: Icon(Icons.account_tree), text: 'Lineage'),
             ],
           ),
         ),
@@ -49,29 +112,40 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
                 children: [
                   _buildHealthReportsTab(),
                   _buildVaccinationsTab(),
-                  _PregnancyTab(animalId: animalId, animalData: animalData),
+                  _PregnancyTab(
+                    animalId: animalId,
+                    animalData: animalData,
+                    isOwner: isOwner,
+                  ),
+                  _LineageTab(
+                    animalId: animalId,
+                    animalData: animalData,
+                    isOwner: isOwner,
+                  ),
                 ],
               ),
             ),
           ],
         ),
-        floatingActionButton: FloatingActionButton.extended(
-          backgroundColor: primaryColor,
-          foregroundColor: Colors.white,
-          icon: const Icon(Icons.vaccines),
-          label: const Text('Record Vaccination'),
-          onPressed: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => RecordVaccinationScreen(
-                  animalId: animalId,
-                  animalData: animalData,
-                ),
-              ),
-            );
-          },
-        ),
+        floatingActionButton: isOwner
+            ? FloatingActionButton.extended(
+                backgroundColor: primaryColor,
+                foregroundColor: Colors.white,
+                icon: const Icon(Icons.vaccines),
+                label: const Text('Record Vaccination'),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => RecordVaccinationScreen(
+                        animalId: animalId,
+                        animalData: animalData,
+                      ),
+                    ),
+                  );
+                },
+              )
+            : null,
       ),
     );
   }
@@ -188,7 +262,7 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
                 Text(
                   '${animalData['breed'] ?? 'Unknown breed'} • '
                   '${animalData['sex'] ?? '-'} • '
-                  '${animalData['age'] ?? '-'} months',
+                  '${_ageText(animalData)}',
                   style: const TextStyle(fontSize: 13, color: Colors.grey),
                 ),
                 const SizedBox(height: 2),
@@ -294,7 +368,7 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
                           ),
                           if (createdAt != null)
                             Text(
-                              '${createdAt.day}/${createdAt.month}/${createdAt.year}',
+                              fmtDate(createdAt),
                               style: const TextStyle(fontSize: 11, color: Colors.grey),
                             ),
                         ],
@@ -338,11 +412,12 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
 
   Widget _vaccinationEntry(Map<String, dynamic> data) {
     final vaccineName = data['vaccineName'] ?? 'Unknown';
-    final batchNumber = data['batchNumber'] ?? 'N/A';
+    final lot = (data['batchNumber'] ?? 'N/A').toString();
     final doseNumber = data['doseNumber'] ?? 1;
     final dateAdministered = (data['dateAdministered'] as Timestamp?)?.toDate();
     final nextDueDate = (data['nextDueDate'] as Timestamp?)?.toDate();
     final superseded = data['superseded'] == true;
+    final viaBatch = data['viaBatchId'] != null;
 
     String statusLabel;
     Color statusColor;
@@ -398,12 +473,13 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Text('Vaccine lot number: $batchNumber', style: const TextStyle(fontSize: 13)),
+            Text('Vaccine lot number: $lot', style: const TextStyle(fontSize: 13)),
             if (dateAdministered != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  'Administered: ${dateAdministered.day}/${dateAdministered.month}/${dateAdministered.year}',
+                  'Administered: ${fmtDate(dateAdministered)}'
+                  '${viaBatch ? '  •  given in a batch session' : ''}',
                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ),
@@ -411,7 +487,7 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
-                  'Next due: ${nextDueDate.day}/${nextDueDate.month}/${nextDueDate.year}',
+                  'Next due: ${fmtDate(nextDueDate)}',
                   style: TextStyle(
                       fontSize: 12, color: statusColor, fontWeight: FontWeight.w600),
                 ),
@@ -423,11 +499,18 @@ class AnimalHealthHistoryScreen extends StatelessWidget {
   }
 }
 
+// ── Pregnancy tab ─────────────────────────────────────────────────────────
+
 class _PregnancyTab extends StatelessWidget {
   final String animalId;
   final Map<String, dynamic> animalData;
+  final bool isOwner;
 
-  const _PregnancyTab({required this.animalId, required this.animalData});
+  const _PregnancyTab({
+    required this.animalId,
+    required this.animalData,
+    required this.isOwner,
+  });
 
   static const Color primaryColor = Color(0xFF1F4E79);
   static const List<String> mammalSpecies = ['Cattle', 'Goat', 'Sheep', 'Pig'];
@@ -469,47 +552,48 @@ class _PregnancyTab extends StatelessWidget {
 
         return Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: primaryColor,
-                    foregroundColor: Colors.white,
+            if (isOwner)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: primaryColor,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: Icon(hasActivePregnancy ? Icons.child_care : Icons.add),
+                    label: Text(hasActivePregnancy
+                        ? 'Record Birth'
+                        : 'Record New Pregnancy'),
+                    onPressed: () {
+                      if (hasActivePregnancy) {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => RecordBirthScreen(
+                              pregnancyId: docs.first.id,
+                              animalId: animalId,
+                              animalData: animalData,
+                            ),
+                          ),
+                        );
+                      } else {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => RecordPregnancyScreen(
+                              animalId: animalId,
+                              animalData: animalData,
+                            ),
+                          ),
+                        );
+                      }
+                    },
                   ),
-                  icon: Icon(hasActivePregnancy ? Icons.child_care : Icons.add),
-                  label: Text(hasActivePregnancy
-                      ? 'Record Birth'
-                      : 'Record New Pregnancy'),
-                  onPressed: () {
-                    if (hasActivePregnancy) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => RecordBirthScreen(
-                            pregnancyId: docs.first.id,
-                            animalId: animalId,
-                            animalData: animalData,
-                          ),
-                        ),
-                      );
-                    } else {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => RecordPregnancyScreen(
-                            animalId: animalId,
-                            animalData: animalData,
-                          ),
-                        ),
-                      );
-                    }
-                  },
                 ),
               ),
-            ),
             Expanded(
               child: docs.isEmpty
                   ? const Center(
@@ -523,7 +607,8 @@ class _PregnancyTab extends StatelessWidget {
                       ),
                     )
                   : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      padding:
+                          const EdgeInsets.fromLTRB(16, 8, 16, 8),
                       itemCount: docs.length,
                       itemBuilder: (context, index) {
                         final data = docs[index].data() as Map<String, dynamic>;
@@ -545,6 +630,18 @@ class _PregnancyTab extends StatelessWidget {
     final numberBorn = data['numberBorn'];
     final isPregnant = status == 'Pregnant';
 
+    final sireType = data['sireType'];
+    final sireTag = data['sireTag'];
+    final warning = data['inbreedingWarning'];
+
+    String? sireLine;
+    if (sireType == 'unknown') {
+      sireLine = 'Sire: Unknown';
+    } else if (sireTag != null) {
+      sireLine =
+          'Sire: Tag $sireTag${sireType == 'external' ? ' (outside animal)' : ''}';
+    }
+
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 1.5,
@@ -565,21 +662,37 @@ class _PregnancyTab extends StatelessWidget {
                 ),
                 if (matingDate != null)
                   Text(
-                    'Mated: ${matingDate.day}/${matingDate.month}/${matingDate.year}',
+                    'Mated: ${fmtDate(matingDate)}',
                     style: const TextStyle(fontSize: 11, color: Colors.grey),
                   ),
               ],
             ),
             const SizedBox(height: 6),
+            if (sireLine != null)
+              Text(sireLine, style: const TextStyle(fontSize: 13)),
+            if (warning != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Recorded despite an inbreeding warning: $warning',
+                  style: const TextStyle(fontSize: 12, color: Colors.orange),
+                ),
+              ),
             if (isPregnant && presumedDelivery != null)
-              Text(
-                'Presumed delivery: ${presumedDelivery.day}/${presumedDelivery.month}/${presumedDelivery.year}',
-                style: const TextStyle(fontSize: 13),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Presumed delivery: ${fmtDate(presumedDelivery)}',
+                  style: const TextStyle(fontSize: 13),
+                ),
               ),
             if (!isPregnant && actualDelivery != null) ...[
-              Text(
-                'Delivered: ${actualDelivery.day}/${actualDelivery.month}/${actualDelivery.year}',
-                style: const TextStyle(fontSize: 13),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Delivered: ${fmtDate(actualDelivery)}',
+                  style: const TextStyle(fontSize: 13),
+                ),
               ),
               if (numberBorn != null)
                 Text('Number born: $numberBorn', style: const TextStyle(fontSize: 13)),
@@ -587,6 +700,318 @@ class _PregnancyTab extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ── Lineage tab ───────────────────────────────────────────────────────────
+
+class _LineageTab extends StatelessWidget {
+  final String animalId;
+  final Map<String, dynamic> animalData;
+  final bool isOwner;
+
+  const _LineageTab({
+    required this.animalId,
+    required this.animalData,
+    required this.isOwner,
+  });
+
+  static const Color primaryColor = Color(0xFF1F4E79);
+
+  // Owners look up their own animals. Officers can only read animals in their
+  // district, so their queries are scoped by the animal's district instead.
+  Query<Map<String, dynamic>> _scopedAnimals() {
+    final animals = FirebaseFirestore.instance.collection('animals');
+    return isOwner
+        ? animals.where('ownerId', isEqualTo: animalData['ownerId'])
+        : animals.where('district', isEqualTo: animalData['district']);
+  }
+
+  Future<void> _openAnimal(BuildContext context, String id) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final doc =
+          await FirebaseFirestore.instance.collection('animals').doc(id).get();
+      if (!doc.exists) {
+        messenger.showSnackBar(const SnackBar(
+          content: Text('This animal\'s record is no longer available'),
+        ));
+        return;
+      }
+      if (!context.mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              AnimalHealthHistoryScreen(animalId: id, animalData: doc.data()!),
+        ),
+      );
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('You cannot open this animal\'s record.'),
+      ));
+    }
+  }
+
+  Widget _sectionTitle(String text) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.bold,
+          color: primaryColor,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        _sectionTitle('Parents'),
+        _parentsCard(context),
+        _birthCard(context),
+        const SizedBox(height: 8),
+        _sectionTitle('Offspring'),
+        _offspringSection(context),
+      ],
+    );
+  }
+
+  Widget _parentRow(
+    BuildContext context, {
+    required String role,
+    required IconData icon,
+    required String? id,
+    required String? tag,
+    required String missingText,
+  }) {
+    if (id == null && tag == null) {
+      return ListTile(
+        dense: true,
+        leading: Icon(icon, color: Colors.grey),
+        title: Text(
+          '$role: $missingText',
+          style: const TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+
+    return ListTile(
+      dense: true,
+      leading: Icon(icon, color: primaryColor),
+      title: Text('$role: Tag ${tag ?? 'N/A'}'),
+      subtitle: id == null ? const Text('Outside animal, not registered here') : null,
+      trailing:
+          id == null ? null : const Icon(Icons.chevron_right, color: primaryColor),
+      onTap: id == null ? null : () => _openAnimal(context, id),
+    );
+  }
+
+  Widget _parentsCard(BuildContext context) {
+    final motherId = animalData['motherAnimalId'] as String?;
+    final motherTag = animalData['motherTag']?.toString();
+    final fatherId = animalData['fatherAnimalId'] as String?;
+    final fatherTag = animalData['fatherTag']?.toString();
+
+    return Card(
+      elevation: 1.5,
+      child: Column(
+        children: [
+          _parentRow(
+            context,
+            role: 'Mother',
+            icon: Icons.female,
+            id: motherId,
+            tag: motherTag,
+            missingText: 'not recorded',
+          ),
+          const Divider(height: 1),
+          _parentRow(
+            context,
+            role: 'Father',
+            icon: Icons.male,
+            id: fatherId,
+            tag: fatherTag,
+            missingText: 'not recorded',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _birthCard(BuildContext context) {
+    final born = (animalData['birthDate'] as Timestamp?)?.toDate();
+    // The batch screen is for owners; officers see batches through the
+    // vaccination records instead.
+    final batchId = isOwner ? animalData['batchId'] as String? : null;
+    if (born == null && batchId == null) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Card(
+        elevation: 1.5,
+        child: Column(
+          children: [
+            if (born != null)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.cake, color: primaryColor),
+                title: Text('Born: ${fmtDate(born)}'),
+                subtitle: Text(_ageText(animalData)),
+              ),
+            if (born != null && batchId != null) const Divider(height: 1),
+            if (batchId != null)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.groups, color: primaryColor),
+                title: const Text('Weekly batch'),
+                subtitle: const Text('Tap to see the whole batch'),
+                trailing: const Icon(Icons.chevron_right, color: primaryColor),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => BatchDetailScreen(batchId: batchId),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Offspring are found through either parent field, so a registered sire
+  // sees his offspring as well as a dam seeing hers.
+  Widget _offspringSection(BuildContext context) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: _scopedAnimals()
+          .where('motherAnimalId', isEqualTo: animalId)
+          .snapshots(),
+      builder: (context, motherSnap) {
+        return StreamBuilder<QuerySnapshot>(
+          stream: _scopedAnimals()
+              .where('fatherAnimalId', isEqualTo: animalId)
+              .snapshots(),
+          builder: (context, fatherSnap) {
+            return StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('vaccinations')
+                  .where('ownerId', isEqualTo: animalData['ownerId'])
+                  .snapshots(),
+              builder: (context, vaccSnap) {
+                if (motherSnap.hasError ||
+                    fatherSnap.hasError ||
+                    vaccSnap.hasError) {
+                  final err =
+                      motherSnap.error ?? fatherSnap.error ?? vaccSnap.error;
+                  return Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text('Error: $err'),
+                  );
+                }
+                if (!motherSnap.hasData ||
+                    !fatherSnap.hasData ||
+                    !vaccSnap.hasData) {
+                  return const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+
+                final byId = <String, QueryDocumentSnapshot>{};
+                for (final d in motherSnap.data!.docs) {
+                  byId[d.id] = d;
+                }
+                for (final d in fatherSnap.data!.docs) {
+                  byId[d.id] = d;
+                }
+                final kids = byId.values.toList()
+                  ..sort((a, b) {
+                    final ta = ((a.data() as Map<String, dynamic>)['tagNumber'] ?? '')
+                        .toString();
+                    final tb = ((b.data() as Map<String, dynamic>)['tagNumber'] ?? '')
+                        .toString();
+                    final byNumber = _tagNumberOf(ta).compareTo(_tagNumberOf(tb));
+                    return byNumber != 0 ? byNumber : ta.compareTo(tb);
+                  });
+
+                if (kids.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'No offspring recorded for this animal.',
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  );
+                }
+
+                final records = vaccSnap.data!.docs
+                    .map((d) => d.data() as Map<String, dynamic>)
+                    .toList();
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4, bottom: 6),
+                      child: Text(
+                        '${kids.length} offspring',
+                        style: const TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                    ),
+                    ...kids.map((doc) {
+                      final data = doc.data() as Map<String, dynamic>;
+                      final tag = data['tagNumber'] ?? 'N/A';
+                      final sex = data['sex'] ?? 'Unknown';
+
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        elevation: 1.5,
+                        child: ListTile(
+                          isThreeLine: true,
+                          leading: const CircleAvatar(
+                            backgroundColor: primaryColor,
+                            child: Icon(Icons.pets, color: Colors.white, size: 18),
+                          ),
+                          title: Text(
+                            'Tag $tag',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            '$sex  •  ${_ageText(data)}\n'
+                            '${_vaccinationSummary(doc.id, records)}',
+                          ),
+                          trailing:
+                              const Icon(Icons.chevron_right, color: primaryColor),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => AnimalHealthHistoryScreen(
+                                  animalId: doc.id,
+                                  animalData: data,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    }),
+                  ],
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 }

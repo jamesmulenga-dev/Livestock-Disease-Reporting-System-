@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../models/batch_helpers.dart';
 
 class RecordPregnancyScreen extends StatefulWidget {
   final String animalId;
@@ -18,39 +19,114 @@ class RecordPregnancyScreen extends StatefulWidget {
 
 class _RecordPregnancyScreenState extends State<RecordPregnancyScreen> {
   static const Color primaryColor = Color(0xFF1F4E79);
+  static const String _unknownSire = '__unknown__';
+  static const String _externalSire = '__external__';
+
+  final _externalTagController = TextEditingController();
 
   DateTime _matingDate = DateTime.now();
   Map<String, dynamic>? _speciesRef;
+  List<Map<String, dynamic>> _sires = [];
+  String _sireChoice = _unknownSire;
   bool _loading = true;
   bool _saving = false;
   String? _loadError;
 
+  String get _ownerId =>
+      (widget.animalData['ownerId'] as String?) ??
+      (FirebaseAuth.instance.currentUser?.uid ?? '');
+
   @override
   void initState() {
     super.initState();
-    _loadSpeciesReference();
+    _loadData();
   }
 
-  Future<void> _loadSpeciesReference() async {
+  @override
+  void dispose() {
+    _externalTagController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadData() async {
     try {
+      final db = FirebaseFirestore.instance;
       final species = widget.animalData['species'] as String? ?? '';
-      final snapshot = await FirebaseFirestore.instance
+
+      final refSnap = await db
           .collection('species_reference')
           .where('species', isEqualTo: species)
           .limit(1)
           .get();
 
+      // This farmer's animals of the same species. The sex filter is applied
+      // here so it works whichever way "male" was typed at registration.
+      final animalSnap = await db
+          .collection('animals')
+          .where('ownerId', isEqualTo: _ownerId)
+          .where('species', isEqualTo: species)
+          .get();
+
+      final sires = animalSnap.docs
+          .where((d) {
+            if (d.id == widget.animalId) return false;
+            final sex = (d.data()['sex'] ?? '').toString().toLowerCase();
+            return sex.startsWith('m');
+          })
+          .map((d) => <String, dynamic>{'id': d.id, ...d.data()})
+          .toList();
+
+      if (!mounted) return;
       setState(() {
         _speciesRef =
-            snapshot.docs.isNotEmpty ? snapshot.docs.first.data() : null;
+            refSnap.docs.isNotEmpty ? refSnap.docs.first.data() : null;
+        _sires = sires;
         _loading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _loadError = e.toString();
         _loading = false;
       });
     }
+  }
+
+  Map<String, dynamic>? get _selectedSire {
+    if (_sireChoice == _unknownSire || _sireChoice == _externalSire) {
+      return null;
+    }
+    for (final s in _sires) {
+      if (s['id'] == _sireChoice) return s;
+    }
+    return null;
+  }
+
+  // Checks one generation up and down, plus siblings. Returns a short reason
+  // if the two animals are closely related, otherwise null.
+  String? _inbreedingReason(Map<String, dynamic> sire) {
+    final sireId = sire['id'];
+    final damId = widget.animalId;
+    final dam = widget.animalData;
+
+    final damMother = dam['motherAnimalId'];
+    final damFather = dam['fatherAnimalId'];
+    final sireMother = sire['motherAnimalId'];
+    final sireFather = sire['fatherAnimalId'];
+
+    if (damFather != null && damFather == sireId) {
+      return 'the sire is the father of this animal';
+    }
+    if (sireMother != null && sireMother == damId) {
+      return 'the sire is a son of this animal';
+    }
+    if (damMother != null && damMother == sireMother) {
+      return 'they share the same mother';
+    }
+    if (damFather != null && damFather == sireFather) {
+      return 'they share the same father';
+    }
+    return null;
   }
 
   Future<void> _pickDate() async {
@@ -73,22 +149,80 @@ class _RecordPregnancyScreenState extends State<RecordPregnancyScreen> {
 
   Future<void> _save() async {
     if (_speciesRef == null) return;
+
+    if (_sireChoice == _externalSire &&
+        _externalTagController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter the outside sire\'s tag, or choose Unknown'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    final sire = _selectedSire;
+    final reason = sire != null ? _inbreedingReason(sire) : null;
+
+    if (reason != null) {
+      final damTag = widget.animalData['tagNumber'] ?? 'N/A';
+      final sireTagText = sire!['tagNumber'] ?? 'N/A';
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Possible inbreeding'),
+          content: Text(
+            'Tag $damTag and Tag $sireTagText are closely related: $reason. '
+            'Mating related animals risks inbreeding. Record this pregnancy anyway?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Record anyway'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) return;
+    }
+
     setState(() => _saving = true);
 
     try {
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      final ownerId = widget.animalData['ownerId'] as String? ?? uid;
-      final ownerDoc =
-          await FirebaseFirestore.instance.collection('users').doc(ownerId).get();
+      final db = FirebaseFirestore.instance;
+      final ownerDoc = await db.collection('users').doc(_ownerId).get();
       final district = ownerDoc.data()?['district'] as String? ?? '';
 
-      await FirebaseFirestore.instance.collection('pregnancies').add({
+      String sireType;
+      String? sireAnimalId;
+      String? sireTag;
+      if (sire != null) {
+        sireType = 'registered';
+        sireAnimalId = sire['id'] as String;
+        sireTag = (sire['tagNumber'] ?? 'N/A').toString();
+      } else if (_sireChoice == _externalSire) {
+        sireType = 'external';
+        sireTag = _externalTagController.text.trim();
+      } else {
+        sireType = 'unknown';
+      }
+
+      await db.collection('pregnancies').add({
         'animalId': widget.animalId,
-        'ownerId': ownerId,
+        'damTag': widget.animalData['tagNumber'],
+        'ownerId': _ownerId,
         'district': district,
         'species': widget.animalData['species'],
         'matingDate': Timestamp.fromDate(_matingDate),
         'presumedDeliveryDate': Timestamp.fromDate(_presumedDeliveryDate!),
+        'sireType': sireType,
+        'sireAnimalId': sireAnimalId,
+        'sireTag': sireTag,
+        'inbreedingWarning': reason,
         'status': 'Pregnant',
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -117,6 +251,8 @@ class _RecordPregnancyScreenState extends State<RecordPregnancyScreen> {
   Widget build(BuildContext context) {
     final species = widget.animalData['species'] ?? 'Unknown';
     final tagNo = widget.animalData['tagNumber'] ?? 'N/A';
+    final sire = _selectedSire;
+    final reason = sire != null ? _inbreedingReason(sire) : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -166,11 +302,80 @@ class _RecordPregnancyScreenState extends State<RecordPregnancyScreen> {
                                 border: OutlineInputBorder(),
                                 suffixIcon: Icon(Icons.calendar_today),
                               ),
-                              child: Text(
-                                '${_matingDate.day}/${_matingDate.month}/${_matingDate.year}',
-                              ),
+                              child: Text(fmtDate(_matingDate)),
                             ),
                           ),
+                          const SizedBox(height: 16),
+                          DropdownButtonFormField<String>(
+                            value: _sireChoice,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Sire (father)',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: _unknownSire,
+                                child: Text('Unknown'),
+                              ),
+                              ..._sires.map(
+                                (s) => DropdownMenuItem(
+                                  value: s['id'] as String,
+                                  child: Text(
+                                    'Tag ${s['tagNumber'] ?? 'N/A'}  •  ${s['breed'] ?? 'Unknown breed'}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              const DropdownMenuItem(
+                                value: _externalSire,
+                                child: Text('Outside sire (enter tag)'),
+                              ),
+                            ],
+                            onChanged: (val) =>
+                                setState(() => _sireChoice = val ?? _unknownSire),
+                          ),
+                          if (_sireChoice == _externalSire) ...[
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _externalTagController,
+                              decoration: const InputDecoration(
+                                labelText: 'Outside sire tag or name',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Registered sires are checked against this animal\'s '
+                            'parents and offspring. Outside sires cannot be checked.',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                          if (reason != null) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.orange),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Icon(Icons.warning_amber_rounded,
+                                      color: Colors.orange),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Possible inbreeding: $reason.',
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 20),
                           Container(
                             padding: const EdgeInsets.all(16),
@@ -188,7 +393,7 @@ class _RecordPregnancyScreenState extends State<RecordPregnancyScreen> {
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Presumed Delivery Date: ${_presumedDeliveryDate!.day}/${_presumedDeliveryDate!.month}/${_presumedDeliveryDate!.year}',
+                                  'Presumed Delivery Date: ${fmtDate(_presumedDeliveryDate!)}',
                                   style: const TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.bold,

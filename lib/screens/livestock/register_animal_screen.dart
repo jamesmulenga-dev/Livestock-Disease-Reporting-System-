@@ -109,8 +109,14 @@ class _RegisterAnimalScreenState extends State<RegisterAnimalScreen> {
     try {
       final uid = FirebaseAuth.instance.currentUser!.uid;
 
+      // The owner's district is stored on the animal so that officers in
+      // that district can be given access to it.
+      final userDoc = await _db.collection('users').doc(uid).get();
+      final district = userDoc.data()?['district'] as String? ?? '';
+
       await _db.collection('animals').add({
         'ownerId': uid,
+        'district': district,
         'species': _selectedSpecies,
         'breed': _breedController.text.trim(),
         'tagNumber': _tagNumberController.text.trim(),

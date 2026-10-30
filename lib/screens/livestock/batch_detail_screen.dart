@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../models/batch_helpers.dart';
+import 'animal_health_history_screen.dart';
 import 'record_batch_vaccination_screen.dart';
 
 class BatchDetailScreen extends StatelessWidget {
@@ -40,34 +41,53 @@ class BatchDetailScreen extends StatelessWidget {
 
         final batch = snap.data!.data() as Map<String, dynamic>;
 
-        return Scaffold(
-          appBar: AppBar(
-            backgroundColor: primaryColor,
-            foregroundColor: Colors.white,
-            title: const Text('Batch Details'),
-          ),
-          body: Column(
-            children: [
-              _header(batch),
-              Expanded(child: _vaccinationList(batch)),
-            ],
-          ),
-          floatingActionButton: FloatingActionButton.extended(
-            backgroundColor: primaryColor,
-            foregroundColor: Colors.white,
-            icon: const Icon(Icons.vaccines),
-            label: const Text('Record Vaccination'),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => RecordBatchVaccinationScreen(
-                    batchId: batchId,
-                    batchData: batch,
+        return DefaultTabController(
+          length: 2,
+          child: Scaffold(
+            appBar: AppBar(
+              backgroundColor: primaryColor,
+              foregroundColor: Colors.white,
+              title: const Text('Batch Details'),
+              bottom: const TabBar(
+                indicatorColor: Colors.white,
+                labelColor: Colors.white,
+                unselectedLabelColor: Colors.white70,
+                tabs: [
+                  Tab(icon: Icon(Icons.vaccines), text: 'Vaccinations'),
+                  Tab(icon: Icon(Icons.pets), text: 'Animals'),
+                ],
+              ),
+            ),
+            body: Column(
+              children: [
+                _header(batch),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      _vaccinationList(batch),
+                      _membersTab(context, batch),
+                    ],
                   ),
                 ),
-              );
-            },
+              ],
+            ),
+            floatingActionButton: FloatingActionButton.extended(
+              backgroundColor: primaryColor,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.vaccines),
+              label: const Text('Record Vaccination'),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RecordBatchVaccinationScreen(
+                      batchId: batchId,
+                      batchData: batch,
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
         );
       },
@@ -118,6 +138,110 @@ class BatchDetailScreen extends StatelessWidget {
     );
   }
 
+  // ── Members (individual animals in this batch) ──────────────────────────
+  int _tagNumber(String tag) {
+    final m = RegExp(r'(\d+)$').firstMatch(tag);
+    return m != null ? int.parse(m.group(1)!) : 0;
+  }
+
+  Widget _membersTab(BuildContext context, Map<String, dynamic> batch) {
+    if (batch['batchType'] == 'flock') {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'This flock is tracked as a group, so it has no individual animal records.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey),
+          ),
+        ),
+      );
+    }
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('animals')
+          .where('ownerId', isEqualTo: batch['ownerId'])
+          .where('batchId', isEqualTo: batchId)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        }
+
+        final docs = (snapshot.data?.docs ?? []).toList();
+
+        if (docs.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'No individual animal records in this batch. It was recorded '
+                'before individual tracking was added, so it is tracked as a group.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+          );
+        }
+
+        docs.sort((a, b) {
+          final ta = ((a.data() as Map<String, dynamic>)['tagNumber'] ?? '')
+              .toString();
+          final tb = ((b.data() as Map<String, dynamic>)['tagNumber'] ?? '')
+              .toString();
+          final byNumber = _tagNumber(ta).compareTo(_tagNumber(tb));
+          return byNumber != 0 ? byNumber : ta.compareTo(tb);
+        });
+
+        return ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: docs.length,
+          itemBuilder: (context, index) {
+            final doc = docs[index];
+            final data = doc.data() as Map<String, dynamic>;
+            final tag = data['tagNumber'] ?? 'N/A';
+            final sex = data['sex'] ?? 'Unknown';
+            final mother = data['motherTag'] ?? 'unknown';
+            final father = data['fatherTag'] ?? 'unknown';
+
+            return Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              elevation: 1.5,
+              child: ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: primaryColor,
+                  child: Icon(Icons.pets, color: Colors.white, size: 18),
+                ),
+                title: Text(
+                  'Tag $tag',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text('$sex  •  Mother: $mother  •  Father: $father'),
+                trailing: const Icon(Icons.chevron_right, color: primaryColor),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AnimalHealthHistoryScreen(
+                        animalId: doc.id,
+                        animalData: data,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ── Vaccinations ────────────────────────────────────────────────────────
   Widget _vaccinationList(Map<String, dynamic> batch) {
     final batchSize = (batch['animalCount'] as num?)?.toInt() ?? 0;
 

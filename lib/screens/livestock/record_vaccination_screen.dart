@@ -253,11 +253,11 @@ class _RecordVaccinationScreenState extends State<RecordVaccinationScreen> {
                             TextFormField(
                               controller: _batchController,
                               decoration: const InputDecoration(
-                                labelText: 'Batch Number',
+                                labelText: 'Vaccine lot number',
                                 border: OutlineInputBorder(),
                               ),
                               validator: (val) => val == null || val.isEmpty
-                                  ? 'Please enter the batch number'
+                                  ? 'Please enter the lot number'
                                   : null,
                             ),
                             const SizedBox(height: 16),

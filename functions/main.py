@@ -197,7 +197,8 @@ def _stage_for(days_left):
 def _friendly_week(week_key):
     """'2026-10-26' -> '26 Oct 2026'. Falls back to the raw value."""
     try:
-        return datetime.strptime(week_key, "%Y-%m-%d").strftime("%d %b %Y")
+        d = datetime.strptime(week_key, "%Y-%m-%d")
+        return f"{d.day} {d.strftime('%b %Y')}"
     except (TypeError, ValueError):
         return str(week_key)
 
@@ -249,6 +250,12 @@ def send_vaccination_reminders(event: scheduler_fn.ScheduledEvent) -> None:
 
         # Skip records that were closed out by a later dose being recorded.
         if data.get("superseded") is True:
+            continue
+
+        # Doses given to each animal through a batch session keep their own
+        # due dates for the animal's history, but the reminder goes out once,
+        # from the batch-level record. Skip the per-animal copies.
+        if data.get("viaBatchId"):
             continue
 
         batch_id = data.get("batchId")
@@ -344,3 +351,59 @@ def send_vaccination_reminders(event: scheduler_fn.ScheduledEvent) -> None:
         })
 
     print(f"Vaccination reminders: {sent_count} notification(s) sent")
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# Vaccination record details (for officer views)
+# ══════════════════════════════════════════════════════════════════════════
+
+def _batch_label(batch):
+    """Display name for a batch, matching the app's batchTitle()."""
+    species = batch.get("species", "Animals")
+    if batch.get("batchType") == "flock":
+        label = (batch.get("label") or "").strip()
+        return f"{label} ({species} flock)" if label else f"{species} flock"
+    return f"{species} batch, week of {_friendly_week(batch.get('weekKey'))}"
+
+
+@firestore_fn.on_document_created(document="vaccinations/{vaccinationId}")
+def enrich_vaccination(event: firestore_fn.Event) -> None:
+    """
+    Copies display details (owner name, species, animal tag, batch label)
+    onto each new vaccination record. Camp and district officers can read
+    vaccination records but not other people's profiles or animals, so the
+    few details they need are stored on the record itself.
+    """
+    snapshot = event.data
+    if snapshot is None:
+        return
+
+    data = snapshot.to_dict() or {}
+    db = firestore.client()
+    updates = {}
+
+    owner_id = data.get("ownerId")
+    if owner_id:
+        owner = db.collection("users").document(owner_id).get()
+        if owner.exists:
+            updates["ownerName"] = owner.to_dict().get("name", "Unknown")
+
+    batch_id = data.get("batchId")
+    animal_id = data.get("animalId")
+
+    if batch_id:
+        batch_doc = db.collection("batches").document(batch_id).get()
+        if batch_doc.exists:
+            b = batch_doc.to_dict()
+            updates["species"] = b.get("species")
+            updates["batchLabel"] = _batch_label(b)
+    elif animal_id:
+        animal_doc = db.collection("animals").document(animal_id).get()
+        if animal_doc.exists:
+            a = animal_doc.to_dict()
+            updates["species"] = a.get("species")
+            updates["animalTag"] = a.get("tagNumber")
+
+    if updates:
+        snapshot.reference.update(updates)
+        print(f"Enriched vaccination {event.params['vaccinationId']}")

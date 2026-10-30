@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../auth/login_screen.dart';
 import '../alerts/alerts_screen.dart';
 import '../../services/auth_service.dart';
+import 'camp_vaccinations_tab.dart';
 
 class CampOfficerDashboard extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -349,6 +350,9 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
             },
           ),
 
+          // ── Vaccinations Tab (view only) ─────────────────────────────────
+          CampVaccinationsTab(district: district),
+
           // ── Alerts Tab ───────────────────────────────────────────────────
           const AlertsScreen(),
         ],
@@ -369,6 +373,11 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
             icon: Icon(Icons.article_outlined),
             activeIcon: Icon(Icons.article),
             label: 'All Reports',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.vaccines_outlined),
+            activeIcon: Icon(Icons.vaccines),
+            label: 'Vaccinations',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.warning_amber_outlined),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../models/zambia_locations.dart';
 import '../../services/auth_service.dart';
 import '../dashboards/role_router.dart';
 
@@ -15,12 +16,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _phoneController = TextEditingController();
-  final _districtController = TextEditingController();
-  final _provinceController = TextEditingController();
   final AuthService _authService = AuthService();
   bool _isLoading = false;
   bool _obscurePassword = true;
   String _selectedRole = 'Farmer';
+  String? _selectedProvince;
+  String? _selectedDistrict;
 
   final List<String> _roles = [
     'Farmer',
@@ -30,14 +31,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
     'National Administrator',
   ];
 
+  // National administrators work across the whole country, so they have no
+  // province or district. Provincial officers have a province only.
+  bool get _needsProvince => _selectedRole != 'National Administrator';
+  bool get _needsDistrict =>
+      _selectedRole == 'Farmer' ||
+      _selectedRole == 'Camp Animal Health Officer' ||
+      _selectedRole == 'District Veterinary Officer';
+
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _phoneController.dispose();
-    _districtController.dispose();
-    _provinceController.dispose();
     super.dispose();
   }
 
@@ -52,11 +59,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       password: _passwordController.text.trim(),
       role: _selectedRole,
       phone: _phoneController.text.trim(),
-      district: _districtController.text.trim(),
-      province: (_selectedRole == 'Provincial Officer' ||
-              _selectedRole == 'District Veterinary Officer')
-          ? _provinceController.text.trim()
-          : null,
+      district: _needsDistrict ? (_selectedDistrict ?? '') : '',
+      province: _needsProvince ? _selectedProvince : null,
     );
 
     setState(() => _isLoading = false);
@@ -78,6 +82,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final districts =
+        zambiaDistrictsByProvince[_selectedProvince] ?? const <String>[];
+
     return Scaffold(
       backgroundColor: const Color(0xFF1F4E79),
       appBar: AppBar(
@@ -155,43 +162,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     const SizedBox(height: 16),
 
-                    // District
-                    TextFormField(
-                      controller: _districtController,
-                      decoration: const InputDecoration(
-                        labelText: 'District',
-                        prefixIcon: Icon(Icons.location_on_outlined),
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (val) =>
-                          val == null || val.isEmpty ? 'Please enter your district' : null,
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Province (only for District/Provincial Officers)
-                    if (_selectedRole == 'Provincial Officer' ||
-                        _selectedRole == 'District Veterinary Officer') ...[
-                      TextFormField(
-                        controller: _provinceController,
-                        decoration: const InputDecoration(
-                          labelText: 'Province',
-                          prefixIcon: Icon(Icons.map_outlined),
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: (val) {
-                          if (_selectedRole == 'Provincial Officer' ||
-                              _selectedRole == 'District Veterinary Officer') {
-                            return val == null || val.isEmpty
-                                ? 'Please enter the province'
-                                : null;
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-
-                    // Role dropdown
+                    // Role dropdown (chosen before the location fields, since
+                    // the role decides which of them are needed)
                     DropdownButtonFormField<String>(
                       value: _selectedRole,
                       decoration: const InputDecoration(
@@ -208,6 +180,55 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       onChanged: (val) => setState(() => _selectedRole = val!),
                     ),
                     const SizedBox(height: 16),
+
+                    // Province
+                    if (_needsProvince) ...[
+                      DropdownButtonFormField<String>(
+                        value: _selectedProvince,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Province',
+                          prefixIcon: Icon(Icons.map_outlined),
+                          border: OutlineInputBorder(),
+                        ),
+                        items: zambiaProvinces
+                            .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                            .toList(),
+                        onChanged: (val) => setState(() {
+                          _selectedProvince = val;
+                          _selectedDistrict = null;
+                        }),
+                        validator: (val) =>
+                            val == null ? 'Please select a province' : null,
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
+                    // District (depends on the province chosen above)
+                    if (_needsDistrict) ...[
+                      DropdownButtonFormField<String>(
+                        key: ValueKey(_selectedProvince),
+                        value: _selectedDistrict,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'District',
+                          hintText: _selectedProvince == null
+                              ? 'Select a province first'
+                              : null,
+                          prefixIcon: const Icon(Icons.location_on_outlined),
+                          border: const OutlineInputBorder(),
+                        ),
+                        items: districts
+                            .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                            .toList(),
+                        onChanged: _selectedProvince == null
+                            ? null
+                            : (val) => setState(() => _selectedDistrict = val),
+                        validator: (val) =>
+                            val == null ? 'Please select a district' : null,
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Password
                     TextFormField(

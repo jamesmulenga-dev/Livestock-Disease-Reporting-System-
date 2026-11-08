@@ -1,12 +1,15 @@
 import json
 import re
 from datetime import datetime, timedelta, timezone
-from firebase_functions import https_fn, firestore_fn, scheduler_fn
+from firebase_functions import https_fn, firestore_fn, scheduler_fn, options
 from firebase_admin import initialize_app, firestore, messaging
 
 initialize_app()
 
-@firestore_fn.on_document_created(document="health_reports/{reportId}")
+@firestore_fn.on_document_created(
+    document="health_reports/{reportId}",
+    memory=options.MemoryOption.MB_512,
+)
 def analyse_report(event: firestore_fn.Event) -> None:
     """
     Triggered when a new health report is submitted.
@@ -369,7 +372,7 @@ def _batch_label(batch):
 @firestore_fn.on_document_created(document="vaccinations/{vaccinationId}")
 def enrich_vaccination(event: firestore_fn.Event) -> None:
     """
-    Copies display details (owner name, species, animal tag, batch label)
+    Copies display details (owner name, who gave the dose, species, animal tag, batch label)
     onto each new vaccination record. Camp and district officers can read
     vaccination records but not other people's profiles or animals, so the
     few details they need are stored on the record itself.
@@ -387,6 +390,12 @@ def enrich_vaccination(event: firestore_fn.Event) -> None:
         owner = db.collection("users").document(owner_id).get()
         if owner.exists:
             updates["ownerName"] = owner.to_dict().get("name", "Unknown")
+
+    admin_id = data.get("administeredBy")
+    if admin_id:
+        admin = db.collection("users").document(admin_id).get()
+        if admin.exists:
+            updates["administeredByName"] = admin.to_dict().get("name", "Unknown")
 
     batch_id = data.get("batchId")
     animal_id = data.get("animalId")
@@ -407,3 +416,183 @@ def enrich_vaccination(event: firestore_fn.Event) -> None:
     if updates:
         snapshot.reference.update(updates)
         print(f"Enriched vaccination {event.params['vaccinationId']}")
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# Statistics report (per district, rolled up by province in the app)
+# ══════════════════════════════════════════════════════════════════════════
+#
+# Officers cannot read other people's profiles or animals, so the counts are
+# computed here with admin access and written to district_stats/{district}.
+# The app only reads those summary documents.
+
+NOT_NAMED = "Not yet determined"
+
+
+def _to_dt(value):
+    """Firestore timestamps arrive as aware datetimes; anything else is ignored."""
+    return value if isinstance(value, datetime) else None
+
+
+def build_statistics(users, animals, batches, vaccinations, reports, alerts, now):
+    """
+    Pure function: takes lists of (id, dict) pairs and returns
+    {district: summary}. Kept free of Firestore calls so it is easy to test.
+    """
+    cutoff = now - timedelta(days=30)
+
+    owner_district = {}
+    district_province = {}
+    farmers = {}
+    for _id, u in users:
+        d = (u.get("district") or "").strip()
+        p = (u.get("province") or "").strip()
+        if d:
+            if p:
+                district_province[d] = p
+            if u.get("role") == "Farmer":
+                farmers[d] = farmers.get(d, 0) + 1
+                owner_district[_id] = d
+
+    stats = {}
+
+    def bucket(district):
+        if district not in stats:
+            stats[district] = {
+                "district": district,
+                "province": district_province.get(district, ""),
+                "farmers": farmers.get(district, 0),
+                "animalsRegistered": 0,
+                "animalsVaccinated": 0,
+                "reports30d": 0,
+                "pending": 0,
+                "verified": 0,
+                "escalated": 0,
+                "activeAlerts": 0,
+                "diseases": {},
+            }
+        return stats[district]
+
+    for d in set(district_province) | set(farmers):
+        bucket(d)
+
+    # Animals registered (individual animals)
+    animal_district = {}
+    for _id, a in animals:
+        d = (a.get("district") or owner_district.get(a.get("ownerId")) or "").strip()
+        if not d:
+            continue
+        animal_district[_id] = d
+        bucket(d)["animalsRegistered"] += 1
+
+    # Flock batches are counted by number, not as individual animals
+    batch_district = {}
+    flock_ids = set()
+    for _id, b in batches:
+        d = (b.get("district") or owner_district.get(b.get("ownerId")) or "").strip()
+        if not d:
+            continue
+        batch_district[_id] = d
+        if b.get("batchType") == "flock":
+            flock_ids.add(_id)
+            bucket(d)["animalsRegistered"] += int(b.get("animalCount") or 0)
+
+    # Animals vaccinated: distinct animals with at least one administered dose,
+    # plus flock sizes covered (largest count recorded for each flock).
+    vaccinated_animals = set()
+    flock_covered = {}
+    for _id, v in vaccinations:
+        if not v.get("dateAdministered") or v.get("vaccineId") is None:
+            continue  # placeholder, nothing was actually given
+        animal_id = v.get("animalId")
+        batch_id = v.get("batchId")
+        if animal_id and animal_id in animal_district:
+            vaccinated_animals.add(animal_id)
+        elif batch_id in flock_ids:
+            n = int(v.get("animalsVaccinated") or 0)
+            flock_covered[batch_id] = max(flock_covered.get(batch_id, 0), n)
+
+    for animal_id in vaccinated_animals:
+        bucket(animal_district[animal_id])["animalsVaccinated"] += 1
+    for batch_id, n in flock_covered.items():
+        b = bucket(batch_district[batch_id])
+        b["animalsVaccinated"] += n
+
+    # Health reports in the last 30 days
+    for _id, r in reports:
+        d = (r.get("district") or "").strip()
+        created = _to_dt(r.get("createdAt"))
+        if not d or created is None or created < cutoff:
+            continue
+        b = bucket(d)
+        b["reports30d"] += 1
+        status = r.get("status", "Pending")
+        if status == "Pending":
+            b["pending"] += 1
+        elif status == "Verified":
+            b["verified"] += 1
+        elif status == "Escalated":
+            b["escalated"] += 1
+        disease = r.get("suspectedDisease")
+        if disease and disease != NOT_NAMED:
+            b["diseases"][disease] = b["diseases"].get(disease, 0) + 1
+
+    # Active outbreak alerts
+    for _id, al in alerts:
+        d = (al.get("district") or "").strip()
+        if d and al.get("status") == "Active":
+            bucket(d)["activeAlerts"] += 1
+
+    # Coverage and status
+    for b in stats.values():
+        registered = b["animalsRegistered"]
+        vaccinated = min(b["animalsVaccinated"], registered) if registered else 0
+        b["animalsVaccinated"] = vaccinated
+        b["coveragePercent"] = round(100 * vaccinated / registered) if registered else 0
+
+        if b["activeAlerts"] > 0 or b["escalated"] > 0:
+            b["status"] = "Affected"
+        elif b["reports30d"] > 0:
+            b["status"] = "Watch"
+        else:
+            b["status"] = "Safe"
+
+    return stats
+
+
+def _refresh_statistics():
+    """Reads the source collections once and rewrites every district summary."""
+    db = firestore.client()
+    now = datetime.now(timezone.utc)
+
+    def pairs(name):
+        return [(d.id, d.to_dict() or {}) for d in db.collection(name).stream()]
+
+    stats = build_statistics(
+        users=pairs("users"),
+        animals=pairs("animals"),
+        batches=pairs("batches"),
+        vaccinations=pairs("vaccinations"),
+        reports=pairs("health_reports"),
+        alerts=pairs("alerts"),
+        now=now,
+    )
+
+    batch = db.batch()
+    for district, summary in stats.items():
+        summary["updatedAt"] = firestore.SERVER_TIMESTAMP
+        batch.set(db.collection("district_stats").document(district), summary)
+    batch.commit()
+    print(f"Statistics refreshed for {len(stats)} district(s)")
+
+
+@scheduler_fn.on_schedule(schedule="every 15 minutes")
+def refresh_statistics(event: scheduler_fn.ScheduledEvent) -> None:
+    """Keeps the statistics report up to date."""
+    _refresh_statistics()
+
+
+@firestore_fn.on_document_written(document="health_reports/{reportId}")
+def refresh_statistics_on_report(event: firestore_fn.Event) -> None:
+    """A new or reviewed report changes the picture straight away."""
+    _refresh_statistics()

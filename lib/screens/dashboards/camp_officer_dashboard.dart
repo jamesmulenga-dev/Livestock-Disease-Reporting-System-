@@ -1,9 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../auth/login_screen.dart';
 import '../alerts/alerts_screen.dart';
 import '../../services/auth_service.dart';
 import 'camp_vaccinations_tab.dart';
+
+// Diseases an officer can name when verifying or escalating a report. The
+// statistics report groups outbreaks by this value.
+const List<String> _suspectedDiseases = [
+  'Not yet determined',
+  'African Swine Fever',
+  'Foot-and-Mouth Disease',
+  'Newcastle Disease',
+  'Anthrax',
+  'Contagious Bovine Pleuropneumonia',
+  'East Coast Fever',
+  'Lumpy Skin Disease',
+  'Rabies',
+  'Brucellosis',
+  'Other',
+];
 
 class CampOfficerDashboard extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -25,19 +42,88 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
     );
   }
 
-  // Update report status
-  Future<void> _updateReportStatus(String reportId, String status) async {
-    await FirebaseFirestore.instance
-        .collection('health_reports')
-        .doc(reportId)
-        .update({'status': status});
+  // Verify or escalate a report. The officer is asked which disease they
+  // suspect, and that is stored with the decision.
+  Future<void> _reviewReport(String reportId, String status) async {
+    String? disease;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Report $status successfully'),
-        backgroundColor: Colors.green,
-      ),
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        var selected = _suspectedDiseases.first;
+
+        return StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            title: Text(status == 'Verified' ? 'Verify report' : 'Escalate report'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Which disease do you suspect?'),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: selected,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Suspected disease',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: _suspectedDiseases
+                      .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                      .toList(),
+                  onChanged: (v) => setLocal(() => selected = v ?? selected),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  disease = selected;
+                  Navigator.pop(ctx, true);
+                },
+                child: Text(status == 'Verified' ? 'Verify' : 'Escalate'),
+              ),
+            ],
+          ),
+        );
+      },
     );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await FirebaseFirestore.instance
+          .collection('health_reports')
+          .doc(reportId)
+          .update({
+        'status': status,
+        'suspectedDisease': disease,
+        'reviewedBy': FirebaseAuth.instance.currentUser?.uid,
+        'reviewedAt': FieldValue.serverTimestamp(),
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Report $status successfully'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not update the report: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   Color _getStatusColor(String status) {
@@ -228,6 +314,7 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                   final ownerName = data['ownerName'] ?? 'Unknown';
                   final affected = data['affectedAnimals'] ?? 1;
                   final createdAt = data['createdAt']?.toDate();
+                  final suspectedDisease = data['suspectedDisease'];
 
                   return Card(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -245,12 +332,14 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                             mainAxisAlignment:
                                 MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                '$species — $ownerName',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 15,
-                                  color: Color(0xFF1F4E79),
+                              Expanded(
+                                child: Text(
+                                  '$species — $ownerName',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: Color(0xFF1F4E79),
+                                  ),
                                 ),
                               ),
                               Container(
@@ -280,6 +369,18 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                             style: TextStyle(
                                 color: Colors.grey[600], fontSize: 13),
                           ),
+                          if (suspectedDisease != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'Suspected disease: $suspectedDisease',
+                                style: const TextStyle(
+                                  color: Colors.deepOrange,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 6,
@@ -311,8 +412,8 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                               children: [
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: () => _updateReportStatus(
-                                        reportId, 'Verified'),
+                                    onPressed: () =>
+                                        _reviewReport(reportId, 'Verified'),
                                     icon: const Icon(Icons.check,
                                         size: 16),
                                     label: const Text('Verify'),
@@ -326,8 +427,8 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: () => _updateReportStatus(
-                                        reportId, 'Escalated'),
+                                    onPressed: () =>
+                                        _reviewReport(reportId, 'Escalated'),
                                     icon: const Icon(Icons.arrow_upward,
                                         size: 16),
                                     label: const Text('Escalate'),

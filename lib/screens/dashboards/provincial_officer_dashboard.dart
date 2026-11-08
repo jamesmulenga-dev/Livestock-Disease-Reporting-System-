@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../auth/login_screen.dart';
+import 'statistics_tab.dart';
 
 class ProvincialOfficerDashboard extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -28,7 +29,7 @@ class _ProvincialOfficerDashboardState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _province = widget.userData['province'] as String?;
     _loadDistrictsInProvince();
   }
@@ -180,6 +181,7 @@ class _ProvincialOfficerDashboardState
             Tab(icon: Icon(Icons.dashboard), text: 'Overview'),
             Tab(icon: Icon(Icons.description), text: 'Reports'),
             Tab(icon: Icon(Icons.notifications), text: 'Alerts'),
+            Tab(icon: Icon(Icons.bar_chart), text: 'Statistics'),
           ],
         ),
         actions: [
@@ -195,6 +197,7 @@ class _ProvincialOfficerDashboardState
           _buildOverviewTab(),
           _buildReportsTab(),
           _buildAlertsTab(),
+          StatisticsTab(scope: StatsScope.province, province: _province!),
         ],
       ),
     );

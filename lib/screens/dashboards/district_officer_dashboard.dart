@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../auth/login_screen.dart';
+import 'statistics_tab.dart';
 
 class DistrictOfficerDashboard extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -26,7 +27,7 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
     @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _district = widget.userData['district'] as String?;
     _loadingDistrict = false;
   }
@@ -103,6 +104,7 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
             Tab(icon: Icon(Icons.description), text: 'Reports'),
             Tab(icon: Icon(Icons.priority_high), text: 'Escalated'),
             Tab(icon: Icon(Icons.notifications), text: 'Alerts'),
+            Tab(icon: Icon(Icons.bar_chart), text: 'Stats'),
           ],
         ),
         actions: [
@@ -120,6 +122,7 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
           _buildReportsTab(),
           _buildEscalatedTab(),
           _buildAlertsTab(),
+          StatisticsTab(scope: StatsScope.district, district: _district!),
         ],
       ),
     );
@@ -393,6 +396,12 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
             const SizedBox(height: 6),
             Text('Owner: ${data['ownerName'] ?? 'Unknown'}'),
             Text('Affected animals: ${data['affectedAnimals'] ?? 0}'),
+            if (data['suspectedDisease'] != null)
+              Text(
+                'Suspected disease: ${data['suspectedDisease']}',
+                style: const TextStyle(
+                    color: Colors.deepOrange, fontWeight: FontWeight.w600),
+              ),
             if (symptoms.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),

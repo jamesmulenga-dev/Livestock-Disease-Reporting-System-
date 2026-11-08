@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../auth/login_screen.dart';
+import 'statistics_tab.dart';
 
 class NationalAdminDashboard extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -24,7 +25,7 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -66,6 +67,7 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
             Tab(icon: Icon(Icons.dashboard), text: 'Overview'),
             Tab(icon: Icon(Icons.notifications_active), text: 'Alerts'),
             Tab(icon: Icon(Icons.people), text: 'Users'),
+            Tab(icon: Icon(Icons.bar_chart), text: 'Statistics'),
           ],
         ),
         actions: [
@@ -87,6 +89,7 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
           _buildOverviewTab(),
           _buildAlertsTab(),
           _buildUsersTab(),
+          const StatisticsTab(scope: StatsScope.national),
         ],
       ),
     );

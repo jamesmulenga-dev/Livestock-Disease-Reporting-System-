@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/confirm_logout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../auth/login_screen.dart';
@@ -35,11 +36,13 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
   int _currentIndex = 0;
 
   Future<void> _signOut() async {
-    await _authService.signOut();
-    Navigator.pushReplacement(
-      context,
+    if (!await confirmLogout(context)) return;
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
     );
+    await _authService.signOut();
   }
 
   // Verify or escalate a report. The officer is asked which disease they

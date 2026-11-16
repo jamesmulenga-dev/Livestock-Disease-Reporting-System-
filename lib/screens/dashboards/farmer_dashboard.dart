@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/confirm_logout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../livestock/register_animal_screen.dart';
@@ -22,11 +23,13 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
   int _currentIndex = 0;
 
   Future<void> _signOut() async {
-    await _authService.signOut();
-    Navigator.pushReplacement(
-      context,
+    if (!await confirmLogout(context)) return;
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
     );
+    await _authService.signOut();
   }
 
   // Only one FAB lives on the whole screen, and it changes meaning

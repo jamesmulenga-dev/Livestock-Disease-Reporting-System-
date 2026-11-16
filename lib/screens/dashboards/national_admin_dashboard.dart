@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../utils/report_export.dart';
+import '../../widgets/confirm_logout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../auth/login_screen.dart';
@@ -35,17 +37,13 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
   }
 
     Future<void> _signOut() async {
+    if (!await confirmLogout(context)) return;
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
       (route) => false,
     );
     await FirebaseAuth.instance.signOut();
-  }
-
-  void _showExportComingSoon() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Export functionality coming soon.')),
-    );
   }
 
   @override
@@ -73,8 +71,8 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
         actions: [
           IconButton(
             icon: const Icon(Icons.file_download, color: Colors.white),
-            tooltip: 'Export (coming soon)',
-            onPressed: _showExportComingSoon,
+            tooltip: 'Export report (CSV / PDF)',
+            onPressed: () => showExportDialog(context, scopeLabel: 'National'),
           ),
           IconButton(
             icon: const Icon(Icons.logout, color: Colors.white),

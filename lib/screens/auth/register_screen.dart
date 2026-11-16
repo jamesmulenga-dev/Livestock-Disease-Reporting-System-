@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../models/zambia_locations.dart';
 import '../../services/auth_service.dart';
 import '../dashboards/role_router.dart';
@@ -19,18 +20,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final AuthService _authService = AuthService();
   bool _isLoading = false;
   bool _obscurePassword = true;
-  String _selectedRole = 'Farmer';
   String? _selectedProvince;
   String? _selectedDistrict;
 
-  final List<String> _roles = [
-    'Farmer',
-    'Camp Animal Health Officer',
-    'District Veterinary Officer',
-    'Provincial Officer',
-    'National Administrator',
-  ];
-
+  // Public sign-up creates Farmer accounts only. Officer and administrator
+  // accounts are created by the National Administrator in the Firebase console.
+  final String _selectedRole = 'Farmer';
   // National administrators work across the whole country, so they have no
   // province or district. Provincial officers have a province only.
   bool get _needsProvince => _selectedRole != 'National Administrator';
@@ -78,6 +73,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
         MaterialPageRoute(builder: (_) => const RoleRouter()),
       );
     }
+  }
+
+  /// Accepts Zambian mobile numbers: 0971234567 (10 digits),
+  /// +260971234567 and 260971234567 are accepted.
+  String? _validatePhone(String? val) {
+    final v = (val ?? '').trim();
+    if (v.isEmpty) return 'Please enter your phone number';
+    final local = RegExp(r'^0[79][0-9]{8}$');          // 10 digits
+    final intl = RegExp(r'^(\+?260)[79][0-9]{8}$');   // +260 / 260 + 9 digits
+    if (!local.hasMatch(v) && !intl.hasMatch(v)) {
+      return 'Enter a valid Zambian number, e.g. 0971234567';
+    }
+    return null;
   }
 
   @override
@@ -152,32 +160,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextFormField(
                       controller: _phoneController,
                       keyboardType: TextInputType.phone,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
+                        LengthLimitingTextInputFormatter(13),
+                      ],
                       decoration: const InputDecoration(
                         labelText: 'Phone Number',
+                        hintText: 'e.g. 0971234567',
                         prefixIcon: Icon(Icons.phone_outlined),
                         border: OutlineInputBorder(),
                       ),
-                      validator: (val) =>
-                          val == null || val.isEmpty ? 'Please enter your phone number' : null,
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Role dropdown (chosen before the location fields, since
-                    // the role decides which of them are needed)
-                    DropdownButtonFormField<String>(
-                      value: _selectedRole,
-                      decoration: const InputDecoration(
-                        labelText: 'Role',
-                        prefixIcon: Icon(Icons.badge_outlined),
-                        border: OutlineInputBorder(),
-                      ),
-                      items: _roles
-                          .map((role) => DropdownMenuItem(
-                                value: role,
-                                child: Text(role),
-                              ))
-                          .toList(),
-                      onChanged: (val) => setState(() => _selectedRole = val!),
+                      validator: _validatePhone,
                     ),
                     const SizedBox(height: 16),
 

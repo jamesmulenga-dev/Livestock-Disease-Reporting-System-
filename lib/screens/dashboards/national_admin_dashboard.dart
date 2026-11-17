@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../utils/report_export.dart';
+import '../admin/add_officer_screen.dart';
 import '../../widgets/confirm_logout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -69,6 +70,14 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.person_add, color: Colors.white),
+            tooltip: 'Add officer',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AddOfficerScreen()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.file_download, color: Colors.white),
             tooltip: 'Export report (CSV / PDF)',

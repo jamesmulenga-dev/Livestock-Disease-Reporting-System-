@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../utils/report_export.dart';
+import '../../widgets/alert_radius_dialog.dart';
 import '../../widgets/confirm_logout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -112,6 +113,11 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.radar, color: Colors.white),
+            tooltip: 'Alert radius',
+            onPressed: () => showAlertRadiusDialog(context, _district ?? ''),
+          ),
           IconButton(
             icon: const Icon(Icons.file_download, color: Colors.white),
             tooltip: 'Export report (CSV / PDF)',

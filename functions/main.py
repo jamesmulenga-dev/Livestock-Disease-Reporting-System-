@@ -1,4 +1,5 @@
 import json
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from firebase_functions import https_fn, firestore_fn, scheduler_fn, options
@@ -126,9 +127,75 @@ def _district_topic(district):
     return re.sub(r"[^a-z0-9_]", "", district.lower().replace(" ", "_"))
 
 
+def _distance_km(lat1, lon1, lat2, lon2):
+    """Great-circle distance between two points, in kilometres (haversine)."""
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = p2 - p1
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def _get_radius_km(db, district):
+    """
+    Reads the alert radius a District Veterinary Officer configured for this
+    district (alert_settings/{district topic}). Returns 0 when none is set,
+    which means: notify the whole district.
+    """
+    try:
+        snap = db.collection("alert_settings").document(
+            _district_topic(district)).get()
+        if not snap.exists:
+            return 0
+        data = snap.to_dict() or {}
+        if _district_topic(data.get("district", "")) != _district_topic(district):
+            return 0
+        radius = float(data.get("radiusKm", 0))
+        return radius if radius > 0 else 0
+    except Exception as e:
+        print(f"Could not read alert radius for {district}: {e}")
+        return 0
+
+
+def _radius_recipients(db, district, lat, lng, radius_km):
+    """
+    FCM tokens of everyone who should hear about this outbreak:
+      - officers registered in the outbreak district (always),
+      - any user whose last saved location is within radius_km of the outbreak,
+        in any district,
+      - users in the district who have no saved location (fail safe: better a
+        needless alert than a missed one).
+    """
+    wanted = _district_topic(district)
+    tokens = set()
+    for doc in db.collection("users").stream():
+        u = doc.to_dict() or {}
+        token = u.get("fcmToken")
+        if not token:
+            continue
+        in_district = _district_topic(u.get("district", "") or "") == wanted
+        is_officer = (u.get("role") or "Farmer") != "Farmer"
+        if in_district and is_officer:
+            tokens.add(token)
+            continue
+        ulat, ulng = u.get("lastLatitude"), u.get("lastLongitude")
+        if isinstance(ulat, (int, float)) and isinstance(ulng, (int, float)):
+            if _distance_km(lat, lng, ulat, ulng) <= radius_km:
+                tokens.add(token)
+        elif in_district:
+            tokens.add(token)
+    return list(tokens)
+
+
 def _create_alert(db, district, report_data, report_id,
                   method, anomaly_score, reports_count):
-    """Creates an outbreak alert in Firestore and pushes it to the district."""
+    """Creates an outbreak alert in Firestore and pushes it."""
+
+    lat = report_data.get("latitude", 0) or 0
+    lng = report_data.get("longitude", 0) or 0
+    radius_km = _get_radius_km(db, district)
+    use_radius = radius_km > 0 and not (lat == 0 and lng == 0)
 
     alert_ref = db.collection("alerts").document()
     message_text = (
@@ -136,6 +203,8 @@ def _create_alert(db, district, report_data, report_id,
         f"{reports_count} reports recorded in the last 7 days. "
         f"Immediate veterinary attention required."
     )
+    if use_radius:
+        message_text += f" You are within {radius_km:g} km of the affected area."
     alert_ref.set({
         "district": district,
         "triggerReportId": report_id,
@@ -143,34 +212,57 @@ def _create_alert(db, district, report_data, report_id,
         "animalSpecies": report_data.get("animalSpecies", "Unknown"),
         "symptoms": report_data.get("symptoms", []),
         "affectedAnimals": report_data.get("affectedAnimals", 1),
-        "latitude": report_data.get("latitude", 0),
-        "longitude": report_data.get("longitude", 0),
+        "latitude": lat,
+        "longitude": lng,
         "detectionMethod": method,
         "anomalyScore": anomaly_score,
         "reportsInDistrict": reports_count,
+        "alertRadiusKm": radius_km if use_radius else 0,
         "status": "Active",
         "createdAt": firestore.SERVER_TIMESTAMP,
         "message": message_text,
     })
 
-    print(f"Alert created for district: {district}")
+    print(f"Alert created for district: {district} (radius km: "
+          f"{radius_km if use_radius else 'whole district'})")
 
-    # Push to every device subscribed to this district's topic.
-    # A failure here must never undo or block the alert itself.
+    title = f"Outbreak alert: {district}"
+    data = {
+        "type": "outbreak_alert",
+        "alertId": alert_ref.id,
+        "district": district,
+    }
+
+    # A failure while pushing must never undo or block the alert itself.
+    if use_radius:
+        try:
+            tokens = _radius_recipients(db, district, lat, lng, radius_km)
+            sent = 0
+            for i in range(0, len(tokens), 500):
+                chunk = tokens[i:i + 500]
+                resp = messaging.send_each([
+                    messaging.Message(
+                        notification=messaging.Notification(
+                            title=title, body=message_text),
+                        data=data,
+                        token=t,
+                    ) for t in chunk
+                ])
+                sent += resp.success_count
+            alert_ref.update({"notifiedCount": sent})
+            print(f"Radius push: {sent}/{len(tokens)} devices within "
+                  f"{radius_km:g} km")
+            return
+        except Exception as e:
+            print(f"Radius push failed, falling back to district topic: {e}")
+
     topic = _district_topic(district)
     if not topic:
         return
     try:
         messaging.send(messaging.Message(
-            notification=messaging.Notification(
-                title=f"Outbreak alert: {district}",
-                body=message_text,
-            ),
-            data={
-                "type": "outbreak_alert",
-                "alertId": alert_ref.id,
-                "district": district,
-            },
+            notification=messaging.Notification(title=title, body=message_text),
+            data=data,
             topic=topic,
         ))
         print(f"Outbreak push sent to topic: {topic}")

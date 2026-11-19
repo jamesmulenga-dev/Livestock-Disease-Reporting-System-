@@ -7,6 +7,7 @@ import '../livestock/animal_list_screen.dart';
 import '../reports/my_reports_screen.dart';
 import '../reports/submit_report_screen.dart';
 import '../alerts/alerts_screen.dart';
+import '../guide/disease_guide_screen.dart';
 import '../auth/login_screen.dart';
 import '../../services/auth_service.dart';
 
@@ -243,6 +244,16 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                       label: 'My Animals',
                       color: Colors.brown,
                       onTap: () => setState(() => _currentIndex = 1),
+                    ),
+                    _ActionCard(
+                      icon: Icons.medical_information_outlined,
+                      label: 'Disease Guide',
+                      color: Colors.teal,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const DiseaseGuideScreen()),
+                      ),
                     ),
                     _ActionCard(
                       icon: Icons.warning_amber_rounded,

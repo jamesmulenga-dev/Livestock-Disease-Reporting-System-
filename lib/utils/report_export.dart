@@ -215,7 +215,7 @@ String _buildCsv(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
   const columns = [
     'id', 'createdAt', 'district', 'ownerName', 'animalSpecies',
     'animalTagNumber', 'symptoms', 'description', 'affectedAnimals',
-    'status', 'source', 'latitude', 'longitude',
+    'severity', 'status', 'source', 'latitude', 'longitude',
   ];
   final buf = StringBuffer()..writeln(columns.join(','));
   for (final doc in docs) {
@@ -320,7 +320,7 @@ Future<Uint8List> _buildPdf(
         table(['Symptom', 'Mentions'], _sorted(bySymptom, limit: 15)),
         h('Latest reports (up to 40)'),
         table(
-          ['Date', 'District', 'Species', 'Affected', 'Status'],
+          ['Date', 'District', 'Species', 'Affected', 'Severity', 'Status'],
           docs.take(40).map((d) {
             final x = d.data();
             return [
@@ -328,6 +328,7 @@ Future<Uint8List> _buildPdf(
               (x['district'] ?? '').toString(),
               (x['animalSpecies'] ?? '').toString(),
               (x['affectedAnimals'] ?? '').toString(),
+              (x['severity'] ?? '').toString(),
               (x['status'] ?? '').toString(),
             ];
           }).toList(),

@@ -372,6 +372,19 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                             style: TextStyle(
                                 color: Colors.grey[600], fontSize: 13),
                           ),
+                          if (data['severity'] != null)
+                            Text(
+                              'Severity: ${data['severity']}',
+                              style: TextStyle(
+                                color: data['severity'] == 'Severe'
+                                    ? Colors.red
+                                    : Colors.grey[600],
+                                fontSize: 13,
+                                fontWeight: data['severity'] == 'Severe'
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
                           if (suspectedDisease != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),

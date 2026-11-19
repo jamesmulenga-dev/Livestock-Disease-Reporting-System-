@@ -118,6 +118,75 @@ def analyse_report(event: firestore_fn.Event) -> None:
         )
 
 
+OFFICER_ROLES = ("Camp Animal Health Officer", "District Veterinary Officer")
+
+
+@firestore_fn.on_document_created(document="health_reports/{reportId}")
+def notify_officers_new_report(event: firestore_fn.Event) -> None:
+    """
+    Pushes a notification to the camp and district officers of a district
+    whenever a farmer submits a new health report, so they do not have to
+    keep the dashboard open to find out.
+    """
+    report = event.data.to_dict() or {}
+    district = (report.get("district") or "").strip()
+    if not district or district.lower() == "unknown":
+        print("New report has no district; no officer notification sent.")
+        return
+
+    db = firestore.client()
+    tokens = set()
+    for doc in db.collection("users").where("district", "==", district).stream():
+        u = doc.to_dict() or {}
+        if u.get("role") in OFFICER_ROLES and u.get("fcmToken"):
+            tokens.add(u["fcmToken"])
+
+    if not tokens:
+        print(f"No officer devices registered for {district}.")
+        return
+
+    species = report.get("animalSpecies", "Animal")
+    severity = report.get("severity")
+    affected = report.get("affectedAnimals", 1)
+    source = report.get("source", "App")
+
+    title = f"New report in {district}"
+    if severity:
+        title = f"{severity} report in {district}"
+    body = f"{species}, {affected} affected"
+    if source == "USSD":
+        body += " (reported by USSD)"
+    symptoms = report.get("symptoms") or []
+    if symptoms:
+        body += f". {symptoms[0]}"
+
+    data = {
+        "type": "new_report",
+        "reportId": event.params["reportId"],
+        "district": district,
+    }
+    high = severity == "Severe"
+
+    sent = 0
+    token_list = list(tokens)
+    for i in range(0, len(token_list), 500):
+        chunk = token_list[i:i + 500]
+        try:
+            resp = messaging.send_each([
+                messaging.Message(
+                    notification=messaging.Notification(title=title, body=body),
+                    data=data,
+                    token=t,
+                    android=messaging.AndroidConfig(
+                        priority="high" if high else "normal"),
+                ) for t in chunk
+            ])
+            sent += resp.success_count
+        except Exception as e:
+            print(f"Officer notification failed: {e}")
+    print(f"Officer notification sent to {sent}/{len(token_list)} devices in {district}")
+
+
 def _district_topic(district):
     """
     Builds the FCM topic name for a district. This must match the app's

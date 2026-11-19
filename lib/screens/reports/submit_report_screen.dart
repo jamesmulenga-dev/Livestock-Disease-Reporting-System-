@@ -22,6 +22,11 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
   double? _latitude;
   double? _longitude;
 
+  // One animal, or a group of animals
+  bool _singleAnimal = true;
+  String _groupSpecies = 'Cattle';
+  static const _speciesOptions = ['Cattle', 'Pig', 'Goat', 'Sheep', 'Poultry', 'Other'];
+
   // Selected animal
   String? _selectedAnimalId;
   String _selectedAnimalSpecies = '';
@@ -125,7 +130,7 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
   Future<void> _submitReport() async {
     if (!_formKey.currentState!.validate()) return;
 
-    if (_selectedAnimalId == null) {
+    if (_singleAnimal && _selectedAnimalId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please select an animal'),
@@ -166,15 +171,16 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
       final uid = FirebaseAuth.instance.currentUser!.uid;
 
       await _db.collection('health_reports').add({
-        'animalId': _selectedAnimalId,
-        'animalSpecies': _selectedAnimalSpecies,
-        'animalTagNumber': _selectedAnimalTag,
+        'animalId': _singleAnimal ? _selectedAnimalId : 'group',
+        'animalSpecies': _singleAnimal ? _selectedAnimalSpecies : _groupSpecies,
+        'animalTagNumber': _singleAnimal ? _selectedAnimalTag : 'Group',
         'ownerId': uid,
         'ownerName': _userName,
         'district': _userDistrict,
         'symptoms': selectedSymptoms,
         'description': _descriptionController.text.trim(),
-        'affectedAnimals': int.tryParse(_affectedController.text) ?? 1,
+        'affectedAnimals':
+            _singleAnimal ? 1 : (int.tryParse(_affectedController.text) ?? 2),
         'latitude': _latitude,
         'longitude': _longitude,
         'status': 'Pending',
@@ -222,9 +228,39 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
 
+                    // What is being reported: one animal or a group
+                    const Text(
+                      'What are you reporting?',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Color(0xFF1F4E79),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(
+                          value: true,
+                          label: Text('One animal'),
+                          icon: Icon(Icons.pets),
+                        ),
+                        ButtonSegment(
+                          value: false,
+                          label: Text('Several animals'),
+                          icon: Icon(Icons.groups),
+                        ),
+                      ],
+                      selected: {_singleAnimal},
+                      onSelectionChanged: (s) =>
+                          setState(() => _singleAnimal = s.first),
+                    ),
+                    const SizedBox(height: 20),
+
+                    if (_singleAnimal) ...[
                     // Select Animal
                     const Text(
-                      'Select Animal',
+                      'Select the sick animal',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
@@ -241,7 +277,7 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
                               color: Colors.orange[50],
                             ),
                             child: const Text(
-                              'No animals registered. Please register an animal first.',
+                              'No animals registered. Register an animal, or choose "Several animals" above to report a group.',
                               style: TextStyle(color: Colors.orange),
                             ),
                           )
@@ -273,30 +309,58 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
                             },
                           ),
                     const SizedBox(height: 20),
+                    ],
 
-                    // Number of affected animals
-                    const Text(
-                      'Number of Affected Animals',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: Color(0xFF1F4E79),
+                    if (!_singleAnimal) ...[
+                      const Text(
+                        'Species affected',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: Color(0xFF1F4E79),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _affectedController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.numbers),
-                        border: OutlineInputBorder(),
-                        hintText: 'e.g. 3',
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        value: _groupSpecies,
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.pets),
+                          border: OutlineInputBorder(),
+                        ),
+                        items: _speciesOptions
+                            .map((sp) => DropdownMenuItem(value: sp, child: Text(sp)))
+                            .toList(),
+                        onChanged: (v) =>
+                            setState(() => _groupSpecies = v ?? 'Cattle'),
                       ),
-                      validator: (val) => val == null || val.isEmpty
-                          ? 'Please enter number of affected animals'
-                          : null,
-                    ),
-                    const SizedBox(height: 20),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'How many are sick?',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: Color(0xFF1F4E79),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _affectedController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.numbers),
+                          border: OutlineInputBorder(),
+                          hintText: 'e.g. 5',
+                        ),
+                        validator: (val) {
+                          final n = int.tryParse((val ?? '').trim());
+                          if (n == null || n < 2) {
+                            return 'Enter 2 or more (use "One animal" for a single sick animal)';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 20),
+                    ],
 
                     // Symptoms checklist
                     const Text(

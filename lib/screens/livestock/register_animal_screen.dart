@@ -14,13 +14,19 @@ class _RegisterAnimalScreenState extends State<RegisterAnimalScreen> {
   final _formKey = GlobalKey<FormState>();
   final _tagNumberController = TextEditingController();
   final _breedController = TextEditingController();
-  final _ageController = TextEditingController();
+  final _yearsController = TextEditingController();
+  final _monthsController = TextEditingController();
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   bool _isLoading = false;
   bool _isGettingLocation = false;
   String _selectedSpecies = 'Cattle';
   String _selectedSex = 'Male';
+
+  // Age: either an exact date of birth (best for newborns) or an approximate
+  // age in years and months (for animals whose birth date is unknown).
+  bool _knowsBirthDate = true;
+  DateTime? _birthDate;
   double? _latitude;
   double? _longitude;
 
@@ -39,7 +45,8 @@ class _RegisterAnimalScreenState extends State<RegisterAnimalScreen> {
   void dispose() {
     _tagNumberController.dispose();
     _breedController.dispose();
-    _ageController.dispose();
+    _yearsController.dispose();
+    _monthsController.dispose();
     super.dispose();
   }
 
@@ -91,8 +98,48 @@ class _RegisterAnimalScreenState extends State<RegisterAnimalScreen> {
     }
   }
 
+  Future<void> _pickBirthDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _birthDate ?? now,
+      firstDate: DateTime(now.year - 30),
+      lastDate: now,
+      helpText: 'Date of birth (choose today if born today)',
+    );
+    if (picked != null) setState(() => _birthDate = picked);
+  }
+
   Future<void> _registerAnimal() async {
     if (!_formKey.currentState!.validate()) return;
+
+    // Work out the date of birth
+    DateTime? birth;
+    var approximate = false;
+    if (_knowsBirthDate) {
+      birth = _birthDate;
+    } else {
+      final years = int.tryParse(_yearsController.text.trim()) ?? 0;
+      final months = int.tryParse(_monthsController.text.trim()) ?? 0;
+      if (years > 0 || months > 0) {
+        birth = DateTime.now()
+            .subtract(Duration(days: ((years * 12 + months) * 30.44).round()));
+        approximate = true;
+      }
+    }
+    if (birth == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_knowsBirthDate
+              ? 'Please select the date of birth'
+              : 'Please enter the approximate age'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+    final ageInMonths =
+        (DateTime.now().difference(birth).inDays / 30.44).floor();
 
     if (_latitude == null || _longitude == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -121,7 +168,9 @@ class _RegisterAnimalScreenState extends State<RegisterAnimalScreen> {
         'breed': _breedController.text.trim(),
         'tagNumber': _tagNumberController.text.trim(),
         'sex': _selectedSex,
-        'age': _ageController.text.trim(),
+        'age': ageInMonths.toString(),
+        'birthDate': Timestamp.fromDate(birth),
+        'birthDateApproximate': approximate,
         'latitude': _latitude,
         'longitude': _longitude,
         'createdAt': FieldValue.serverTimestamp(),
@@ -222,18 +271,77 @@ class _RegisterAnimalScreenState extends State<RegisterAnimalScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Age
-              TextFormField(
-                controller: _ageController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Age (in months)',
-                  prefixIcon: Icon(Icons.calendar_today_outlined),
-                  border: OutlineInputBorder(),
+              // Age: date of birth, or approximate age
+              const Text(
+                'Age',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  color: Color(0xFF1F4E79),
                 ),
-                validator: (val) =>
-                    val == null || val.isEmpty ? 'Please enter age' : null,
               ),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Date of birth'),
+                    icon: Icon(Icons.cake_outlined),
+                  ),
+                  ButtonSegment(
+                    value: false,
+                    label: Text('Approximate age'),
+                    icon: Icon(Icons.hourglass_bottom),
+                  ),
+                ],
+                selected: {_knowsBirthDate},
+                onSelectionChanged: (s) =>
+                    setState(() => _knowsBirthDate = s.first),
+              ),
+              const SizedBox(height: 12),
+              if (_knowsBirthDate)
+                InkWell(
+                  onTap: _pickBirthDate,
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Date of birth',
+                      helperText: 'Newborn? Choose today\'s date.',
+                      prefixIcon: Icon(Icons.calendar_today_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                    child: Text(
+                      _birthDate == null
+                          ? 'Tap to select'
+                          : '${_birthDate!.day}/${_birthDate!.month}/${_birthDate!.year}',
+                    ),
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _yearsController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Years',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _monthsController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Months',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 16),
 
               // GPS Location

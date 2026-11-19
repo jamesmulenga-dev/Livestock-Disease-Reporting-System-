@@ -415,6 +415,8 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
             const SizedBox(height: 6),
             Text('Owner: ${data['ownerName'] ?? 'Unknown'}'),
             Text('Affected animals: ${data['affectedAnimals'] ?? 0}'),
+            if (data['severity'] != null)
+              Text('Severity: ${data['severity']}'),
             if (data['suspectedDisease'] != null)
               Text(
                 'Suspected disease: ${data['suspectedDisease']}',

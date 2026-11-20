@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../utils/report_export.dart';
 import '../admin/add_officer_screen.dart';
+import '../guide/disease_guide_screen.dart';
 import '../../widgets/confirm_logout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -70,6 +71,14 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.menu_book, color: Colors.white),
+            tooltip: 'Disease Guide (add photos)',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DiseaseGuideScreen()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.person_add, color: Colors.white),
             tooltip: 'Add officer',

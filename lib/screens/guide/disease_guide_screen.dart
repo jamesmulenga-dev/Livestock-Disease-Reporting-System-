@@ -1,9 +1,42 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../models/disease_data.dart';
 import '../reports/submit_report_screen.dart';
 
 const Color _blue = Color(0xFF1F4E79);
+
+String _slug(String name) =>
+    name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_').replaceAll(RegExp(r'^_|_$'), '');
+
+Widget _netImage(String url, {double? size, BoxFit fit = BoxFit.cover}) {
+  return Image.network(
+    url,
+    width: size,
+    height: size,
+    fit: fit,
+    webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+    loadingBuilder: (c, child, p) => p == null
+        ? child
+        : SizedBox(
+            width: size,
+            height: size,
+            child: const Center(
+              child: SizedBox(
+                  width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+          ),
+    errorBuilder: (c, e, st) => Container(
+      width: size,
+      height: size,
+      color: Colors.grey[200],
+      child: const Icon(Icons.broken_image_outlined, color: Colors.grey),
+    ),
+  );
+}
 
 Color _severityColor(String s) {
   switch (s) {
@@ -94,7 +127,9 @@ void _showDetails(BuildContext context, Disease d, {List<String> selected = cons
             _Pill(d.species.join(', '), Colors.blueGrey),
             if (d.reportImmediately) _Pill('Report immediately', Colors.red),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          _DiseasePhotos(disease: d),
+          const SizedBox(height: 4),
           Text(d.summary, style: const TextStyle(fontSize: 14, height: 1.4)),
           const SizedBox(height: 16),
           const Text('Common signs',
@@ -142,6 +177,173 @@ void _showDetails(BuildContext context, Disease d, {List<String> selected = cons
       ),
     ),
   );
+}
+
+/// Photos for one disease. Everyone can view; the National Administrator can
+/// add and remove photos.
+class _DiseasePhotos extends StatefulWidget {
+  final Disease disease;
+  const _DiseasePhotos({required this.disease});
+
+  @override
+  State<_DiseasePhotos> createState() => _DiseasePhotosState();
+}
+
+class _DiseasePhotosState extends State<_DiseasePhotos> {
+  bool _isAdmin = false;
+  bool _busy = false;
+
+  DocumentReference<Map<String, dynamic>> get _doc => FirebaseFirestore.instance
+      .collection('disease_photos')
+      .doc(_slug(widget.disease.name));
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAdmin();
+  }
+
+  Future<void> _checkAdmin() async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return;
+      final u = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      if (mounted) setState(() => _isAdmin = u.data()?['role'] == 'National Administrator');
+    } catch (_) {}
+  }
+
+  Future<void> _add() async {
+    try {
+      final x = await ImagePicker()
+          .pickImage(source: ImageSource.gallery, imageQuality: 75, maxWidth: 1280);
+      if (x == null) return;
+      setState(() => _busy = true);
+      final bytes = await x.readAsBytes();
+      final ref = FirebaseStorage.instance.ref(
+          'disease_images/${_slug(widget.disease.name)}/${DateTime.now().millisecondsSinceEpoch}.jpg');
+      await ref.putData(bytes, SettableMetadata(contentType: x.mimeType ?? 'image/jpeg'));
+      final url = await ref.getDownloadURL();
+      await _doc.set({
+        'name': widget.disease.name,
+        'urls': FieldValue.arrayUnion([url]),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not add photo: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _remove(String url) async {
+    try {
+      await _doc.update({'urls': FieldValue.arrayRemove([url])});
+      try {
+        await FirebaseStorage.instance.refFromURL(url).delete();
+      } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not remove photo: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  void _view(String url) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(12),
+        child: Stack(children: [
+          InteractiveViewer(child: Center(child: _netImage(url, fit: BoxFit.contain))),
+          Positioned(
+            top: 4,
+            right: 4,
+            child: IconButton(
+              icon: const Icon(Icons.close, color: Colors.white),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _doc.snapshots(),
+      builder: (context, snap) {
+        final urls = List<String>.from(snap.data?.data()?['urls'] ?? const []);
+        if (urls.isEmpty && !_isAdmin) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: SizedBox(
+            height: 110,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final url in urls)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Stack(children: [
+                      InkWell(
+                        onTap: () => _view(url),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: _netImage(url, size: 110),
+                        ),
+                      ),
+                      if (_isAdmin)
+                        Positioned(
+                          top: 3,
+                          right: 3,
+                          child: InkWell(
+                            onTap: () => _remove(url),
+                            child: const CircleAvatar(
+                              radius: 11,
+                              backgroundColor: Colors.black87,
+                              child: Icon(Icons.close, size: 14, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ),
+                if (_isAdmin)
+                  InkWell(
+                    onTap: _busy ? null : _add,
+                    child: Container(
+                      width: 110,
+                      height: 110,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.grey),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: _busy
+                          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.add_a_photo_outlined, color: _blue),
+                                SizedBox(height: 4),
+                                Text('Add photo', style: TextStyle(fontSize: 12)),
+                              ],
+                            ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _Disclaimer extends StatelessWidget {
@@ -375,6 +577,20 @@ class _DiseaseLibraryState extends State<_DiseaseLibrary> {
     }).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
 
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('disease_photos').snapshots(),
+      builder: (context, photoSnap) {
+        final thumbs = <String, String>{};
+        for (final doc in photoSnap.data?.docs ?? const []) {
+          final urls = List<String>.from(doc.data()['urls'] ?? const []);
+          if (urls.isNotEmpty) thumbs[doc.id] = urls.first;
+        }
+        return _buildLibrary(list, thumbs);
+      },
+    );
+  }
+
+  Widget _buildLibrary(List<Disease> list, Map<String, String> thumbs) {
     return Column(
       children: [
         Padding(
@@ -426,7 +642,18 @@ class _DiseaseLibraryState extends State<_DiseaseLibrary> {
                         onTap: () => _showDetails(context, d),
                         child: Padding(
                           padding: const EdgeInsets.all(14),
-                          child: Column(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (thumbs[_slug(d.name)] != null) ...[
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: _netImage(thumbs[_slug(d.name)]!, size: 76),
+                                ),
+                                const SizedBox(width: 12),
+                              ],
+                              Expanded(
+                                child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(d.name,
@@ -448,6 +675,9 @@ class _DiseaseLibraryState extends State<_DiseaseLibrary> {
                                 ),
                                 _Pill(d.severity, _severityColor(d.severity)),
                               ]),
+                            ],
+                          ),
+                              ),
                             ],
                           ),
                         ),

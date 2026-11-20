@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/report_photos.dart';
 import '../../widgets/confirm_logout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -385,6 +386,12 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                                     : FontWeight.normal,
                               ),
                             ),
+                          if (data['photoUrls'] is List &&
+                              (data['photoUrls'] as List).isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            ReportPhotos(
+                                urls: List<String>.from(data['photoUrls'])),
+                          ],
                           if (suspectedDisease != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),

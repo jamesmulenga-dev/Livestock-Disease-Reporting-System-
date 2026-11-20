@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:geolocator/geolocator.dart';
@@ -24,6 +28,12 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
 
   // One animal, or a group of animals
   bool _singleAnimal = true;
+
+  // Photos attached to the report (optional, up to 3)
+  static const int _maxPhotos = 3;
+  final ImagePicker _picker = ImagePicker();
+  final List<({Uint8List bytes, String mime})> _photos = [];
+  String _severity = 'Mild';
   String _groupSpecies = 'Cattle';
   static const _speciesOptions = ['Cattle', 'Pig', 'Goat', 'Sheep', 'Poultry', 'Other'];
 
@@ -127,6 +137,57 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
     }
   }
 
+  Future<void> _addPhotos(ImageSource source) async {
+    try {
+      final room = _maxPhotos - _photos.length;
+      if (room <= 0) return;
+      final List<XFile> picked;
+      if (source == ImageSource.camera) {
+        final one = await _picker.pickImage(
+            source: source, imageQuality: 70, maxWidth: 1280);
+        picked = one == null ? [] : [one];
+      } else {
+        picked = await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1280);
+      }
+      for (final x in picked.take(room)) {
+        final bytes = await x.readAsBytes();
+        _photos.add((bytes: bytes, mime: x.mimeType ?? 'image/jpeg'));
+      }
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not add photo: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  void _choosePhotoSource() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Wrap(children: [
+          ListTile(
+            leading: const Icon(Icons.photo_camera),
+            title: const Text('Take a photo'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _addPhotos(ImageSource.camera);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_library),
+            title: const Text('Choose from gallery'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _addPhotos(ImageSource.gallery);
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
   Future<void> _submitReport() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -170,6 +231,19 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
     try {
       final uid = FirebaseAuth.instance.currentUser!.uid;
 
+      // Upload photos first so the report always carries working links
+      final photoUrls = <String>[];
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      for (var i = 0; i < _photos.length; i++) {
+        final ref = FirebaseStorage.instance
+            .ref('report_photos/$uid/${stamp}_$i.jpg');
+        await ref.putData(
+          _photos[i].bytes,
+          SettableMetadata(contentType: _photos[i].mime),
+        );
+        photoUrls.add(await ref.getDownloadURL());
+      }
+
       await _db.collection('health_reports').add({
         'animalId': _singleAnimal ? _selectedAnimalId : 'group',
         'animalSpecies': _singleAnimal ? _selectedAnimalSpecies : _groupSpecies,
@@ -178,6 +252,8 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
         'ownerName': _userName,
         'district': _userDistrict,
         'symptoms': selectedSymptoms,
+        'severity': _severity,
+        'photoUrls': photoUrls,
         'description': _descriptionController.text.trim(),
         'affectedAnimals':
             _singleAnimal ? 1 : (int.tryParse(_affectedController.text) ?? 2),
@@ -397,6 +473,31 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
                     ),
                     const SizedBox(height: 20),
 
+                    // Severity
+                    const Text(
+                      'Severity Level',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Color(0xFF1F4E79),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      value: _severity,
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.speed),
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'Mild', child: Text('Mild (still eating and walking)')),
+                        DropdownMenuItem(value: 'Moderate', child: Text('Moderate (clearly sick)')),
+                        DropdownMenuItem(value: 'Severe', child: Text('Severe (cannot stand, or deaths)')),
+                      ],
+                      onChanged: (v) => setState(() => _severity = v ?? 'Mild'),
+                    ),
+                    const SizedBox(height: 20),
+
                     // Additional description
                     const Text(
                       'Additional Description',
@@ -418,6 +519,75 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
                       validator: (val) => val == null || val.isEmpty
                           ? 'Please provide a description'
                           : null,
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Photos (optional)
+                    const Text(
+                      'Photos (optional)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Color(0xFF1F4E79),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'A clear photo of the sick animal helps the officer decide how urgent it is.',
+                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (var i = 0; i < _photos.length; i++)
+                          Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.memory(
+                                  _photos[i].bytes,
+                                  width: 88,
+                                  height: 88,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              Positioned(
+                                top: 2,
+                                right: 2,
+                                child: InkWell(
+                                  onTap: () => setState(() => _photos.removeAt(i)),
+                                  child: const CircleAvatar(
+                                    radius: 11,
+                                    backgroundColor: Colors.black87,
+                                    child: Icon(Icons.close, size: 14, color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        if (_photos.length < _maxPhotos)
+                          InkWell(
+                            onTap: _choosePhotoSource,
+                            child: Container(
+                              width: 88,
+                              height: 88,
+                              decoration: BoxDecoration(
+                                border: Border.all(color: Colors.grey),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.add_a_photo_outlined, color: Color(0xFF1F4E79)),
+                                  SizedBox(height: 4),
+                                  Text('Add', style: TextStyle(fontSize: 12)),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 20),
 

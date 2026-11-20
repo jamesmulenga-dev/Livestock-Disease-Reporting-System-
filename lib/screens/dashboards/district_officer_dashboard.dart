@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/report_photos.dart';
 import '../../utils/report_export.dart';
 import '../../widgets/alert_radius_dialog.dart';
 import '../../widgets/confirm_logout.dart';
@@ -417,6 +418,11 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
             Text('Affected animals: ${data['affectedAnimals'] ?? 0}'),
             if (data['severity'] != null)
               Text('Severity: ${data['severity']}'),
+            if (data['photoUrls'] is List &&
+                (data['photoUrls'] as List).isNotEmpty) ...[
+              const SizedBox(height: 8),
+              ReportPhotos(urls: List<String>.from(data['photoUrls'])),
+            ],
             if (data['suspectedDisease'] != null)
               Text(
                 'Suspected disease: ${data['suspectedDisease']}',

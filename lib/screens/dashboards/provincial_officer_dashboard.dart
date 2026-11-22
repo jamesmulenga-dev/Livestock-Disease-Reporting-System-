@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
+import '../profile/profile_screen.dart';
 import '../../models/zambia_locations.dart';
 import '../../utils/report_export.dart';
 import '../../widgets/confirm_logout.dart';
@@ -154,8 +156,12 @@ class _ProvincialOfficerDashboardState
               style: const TextStyle(color: Colors.white)),
           actions: [
             IconButton(
-              icon: const Icon(Icons.logout, color: Colors.white),
-              onPressed: _signOut,
+              icon: const Icon(Icons.account_circle_outlined, color: Colors.white),
+              tooltip: 'Profile',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ProfileScreen()),
+              ),
             ),
           ],
         ),
@@ -200,8 +206,12 @@ class _ProvincialOfficerDashboardState
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.logout, color: Colors.white),
-            onPressed: _signOut,
+            icon: const Icon(Icons.account_circle_outlined, color: Colors.white),
+            tooltip: 'Profile',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ProfileScreen()),
+            ),
           ),
         ],
       ),
@@ -265,6 +275,14 @@ class _ProvincialOfficerDashboardState
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Card(
+      elevation: 0,
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE6ECF4)),
+      ),
+
               child: Column(
                 children: byDistrict.entries
                     .map((e) => ListTile(
@@ -301,6 +319,14 @@ class _ProvincialOfficerDashboardState
           itemBuilder: (context, index) {
             final data = docs[index].data() as Map<String, dynamic>;
             return Card(
+      elevation: 0,
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE6ECF4)),
+      ),
+
               margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
               child: ListTile(
                 title: Text(
@@ -332,6 +358,14 @@ class _ProvincialOfficerDashboardState
             final data = docs[index].data() as Map<String, dynamic>;
             final active = data['status'] == 'Active';
             return Card(
+      elevation: 0,
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE6ECF4)),
+      ),
+
               margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
               child: ListTile(
                 title: Text(
@@ -352,24 +386,29 @@ class _ProvincialOfficerDashboardState
   }
 
   Widget _statCard(String label, int value, IconData icon, Color color) {
-    return Card(
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: color, size: 28),
-            const SizedBox(height: 8),
-            Text('$value',
-                style: TextStyle(
-                    fontSize: 24, fontWeight: FontWeight.bold, color: color)),
-            const SizedBox(height: 4),
-            Text(label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12)),
-          ],
-        ),
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(height: 8),
+          Text('$value',
+              style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.ink)),
+          const SizedBox(height: 2),
+          Text(label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
+        ],
       ),
     );
   }

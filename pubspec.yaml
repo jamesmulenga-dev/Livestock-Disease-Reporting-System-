@@ -20,6 +20,10 @@ dependencies:
   printing: ^5.13.1
   firebase_storage: ^12.4.10
   image_picker: ^1.2.2
+  record: ^6.2.1
+  audioplayers: ^6.7.1
+  path_provider: ^2.1.5
+  web: ^1.1.1
 
 # image 4.11 needs a newer archive than pdf allows; pin an older, compatible image
 dependency_overrides:

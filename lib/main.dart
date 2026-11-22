@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'firebase_options.dart';
 import 'screens/auth/login_screen.dart';
+import 'theme/app_theme.dart';
 
 // Handle background messages
 @pragma('vm:entry-point')
@@ -31,12 +32,8 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Livestock Disease Reporting',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF1F4E79),
-        ),
-        useMaterial3: true,
-        fontFamily: 'Roboto',
+      theme: AppTheme.light.copyWith(
+        textTheme: AppTheme.light.textTheme.apply(fontFamily: 'Roboto'),
       ),
       home: const LoginScreen(),
     );

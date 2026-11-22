@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../../widgets/voice_note.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -33,6 +34,7 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
   static const int _maxPhotos = 3;
   final ImagePicker _picker = ImagePicker();
   final List<({Uint8List bytes, String mime})> _photos = [];
+  VoiceNote? _voice;
   String _severity = 'Mild';
   String _groupSpecies = 'Cattle';
   static const _speciesOptions = ['Cattle', 'Pig', 'Goat', 'Sheep', 'Poultry', 'Other'];
@@ -244,6 +246,17 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
         photoUrls.add(await ref.getDownloadURL());
       }
 
+      String? audioUrl;
+      if (_voice != null) {
+        final aref = FirebaseStorage.instance
+            .ref('report_audio/$uid/$stamp.${_voice!.ext}');
+        await aref.putData(
+          _voice!.bytes,
+          SettableMetadata(contentType: _voice!.mime),
+        );
+        audioUrl = await aref.getDownloadURL();
+      }
+
       await _db.collection('health_reports').add({
         'animalId': _singleAnimal ? _selectedAnimalId : 'group',
         'animalSpecies': _singleAnimal ? _selectedAnimalSpecies : _groupSpecies,
@@ -254,6 +267,8 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
         'symptoms': selectedSymptoms,
         'severity': _severity,
         'photoUrls': photoUrls,
+        if (audioUrl != null) 'audioUrl': audioUrl,
+        if (_voice != null) 'audioSeconds': _voice!.seconds,
         'description': _descriptionController.text.trim(),
         'affectedAnimals':
             _singleAnimal ? 1 : (int.tryParse(_affectedController.text) ?? 2),
@@ -589,6 +604,24 @@ class _SubmitReportScreenState extends State<SubmitReportScreen> {
                           ),
                       ],
                     ),
+                    const SizedBox(height: 20),
+
+                    // Voice note (optional)
+                    const Text(
+                      'Voice note (optional)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Color(0xFF1F4E79),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Prefer to speak? Record up to 60 seconds describing what you see.',
+                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                    const SizedBox(height: 8),
+                    VoiceRecorder(onChanged: (n) => _voice = n),
                     const SizedBox(height: 20),
 
                     // GPS Location

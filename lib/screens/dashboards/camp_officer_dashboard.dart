@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
+import '../profile/profile_screen.dart';
 import '../../widgets/report_photos.dart';
+import '../../widgets/voice_note.dart';
 import '../../widgets/confirm_logout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -153,8 +156,12 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
         elevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: _signOut,
+            icon: const Icon(Icons.account_circle_outlined, color: Colors.white),
+            tooltip: 'Profile',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ProfileScreen()),
+            ),
           ),
         ],
       ),
@@ -322,10 +329,13 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
 
                   return Card(
                     margin: const EdgeInsets.only(bottom: 12),
+                    elevation: 0,
+                    color: Colors.white,
+                    surfaceTintColor: Colors.transparent,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: Color(0xFFE6ECF4)),
                     ),
-                    elevation: 2,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -391,6 +401,12 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                             const SizedBox(height: 8),
                             ReportPhotos(
                                 urls: List<String>.from(data['photoUrls'])),
+                          ],
+                          if (data['audioUrl'] is String) ...[
+                            const SizedBox(height: 8),
+                            const Text('Voice note from farmer',
+                                style: TextStyle(fontSize: 12, color: Colors.black54)),
+                            VoicePlayer(url: data['audioUrl'] as String),
                           ],
                           if (suspectedDisease != null)
                             Padding(
@@ -481,33 +497,24 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
           const AlertsScreen(),
         ],
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        selectedItemColor: const Color(0xFF1F4E79),
-        unselectedItemColor: Colors.grey,
-        type: BottomNavigationBarType.fixed,
-        onTap: (index) => setState(() => _currentIndex = index),
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.article_outlined),
-            activeIcon: Icon(Icons.article),
-            label: 'All Reports',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.vaccines_outlined),
-            activeIcon: Icon(Icons.vaccines),
-            label: 'Vaccinations',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.warning_amber_outlined),
-            activeIcon: Icon(Icons.warning_amber_rounded),
-            label: 'Alerts',
-          ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _currentIndex,
+        onDestinationSelected: (i) => setState(() => _currentIndex = i),
+        destinations: const [
+          NavigationDestination(
+              icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+          NavigationDestination(
+              icon: Icon(Icons.article_outlined),
+              selectedIcon: Icon(Icons.article),
+              label: 'Reports'),
+          NavigationDestination(
+              icon: Icon(Icons.vaccines_outlined),
+              selectedIcon: Icon(Icons.vaccines),
+              label: 'Vaccines'),
+          NavigationDestination(
+              icon: Icon(Icons.warning_amber_outlined),
+              selectedIcon: Icon(Icons.warning_amber_rounded),
+              label: 'Alerts'),
         ],
       ),
     );
@@ -530,30 +537,26 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
       child: Column(
         children: [
-          Icon(icon, color: color, size: 24),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(
-              color: color,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(12),
             ),
+            child: Icon(icon, color: color, size: 20),
           ),
-          Text(
-            label,
-            style: TextStyle(color: color, fontSize: 11),
-            textAlign: TextAlign.center,
-          ),
+          const SizedBox(height: 8),
+          Text(value,
+              style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.ink)),
+          Text(label,
+              style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+              textAlign: TextAlign.center),
         ],
       ),
     );

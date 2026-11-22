@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../models/zambia_locations.dart';
 import '../../services/auth_service.dart';
 import '../dashboards/role_router.dart';
+import '../../theme/app_theme.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -94,21 +95,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
         zambiaDistrictsByProvince[_selectedProvince] ?? const <String>[];
 
     return Scaffold(
-      backgroundColor: const Color(0xFF1F4E79),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1F4E79),
-        foregroundColor: Colors.white,
-        title: const Text('Create Account'),
-        elevation: 0,
-      ),
+      backgroundColor: AppTheme.primary,
+      appBar: AppBar(title: const Text('Create Account')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            elevation: 4,
+          child: AppCard(
+            padding: EdgeInsets.zero,
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Form(
@@ -121,7 +114,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF1F4E79),
+                        color: AppTheme.ink,
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -132,7 +125,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Full Name',
                         prefixIcon: Icon(Icons.person_outlined),
-                        border: OutlineInputBorder(),
                       ),
                       validator: (val) =>
                           val == null || val.isEmpty ? 'Please enter your name' : null,
@@ -146,7 +138,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Email Address',
                         prefixIcon: Icon(Icons.email_outlined),
-                        border: OutlineInputBorder(),
                       ),
                       validator: (val) {
                         if (val == null || val.isEmpty) return 'Please enter your email';
@@ -168,7 +159,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         labelText: 'Phone Number',
                         hintText: 'e.g. 0971234567',
                         prefixIcon: Icon(Icons.phone_outlined),
-                        border: OutlineInputBorder(),
                       ),
                       validator: _validatePhone,
                     ),
@@ -182,7 +172,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         decoration: const InputDecoration(
                           labelText: 'Province',
                           prefixIcon: Icon(Icons.map_outlined),
-                          border: OutlineInputBorder(),
                         ),
                         items: zambiaProvinces
                             .map((p) => DropdownMenuItem(value: p, child: Text(p)))
@@ -209,7 +198,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               ? 'Select a province first'
                               : null,
                           prefixIcon: const Icon(Icons.location_on_outlined),
-                          border: const OutlineInputBorder(),
                         ),
                         items: districts
                             .map((d) => DropdownMenuItem(value: d, child: Text(d)))
@@ -230,7 +218,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       decoration: InputDecoration(
                         labelText: 'Password',
                         prefixIcon: const Icon(Icons.lock_outlined),
-                        border: const OutlineInputBorder(),
                         suffixIcon: IconButton(
                           icon: Icon(
                             _obscurePassword
@@ -254,18 +241,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       height: 50,
                       child: ElevatedButton(
                         onPressed: _isLoading ? null : _register,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF1F4E79),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
                         child: _isLoading
                             ? const CircularProgressIndicator(color: Colors.white)
                             : const Text(
-                                'Create Account',
-                                style: TextStyle(fontSize: 16),
+                                'Create account',
                               ),
                       ),
                     ),

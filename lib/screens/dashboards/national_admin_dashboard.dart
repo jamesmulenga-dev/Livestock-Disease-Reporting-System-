@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
+import '../profile/profile_screen.dart';
 import '../../utils/report_export.dart';
 import '../admin/add_officer_screen.dart';
 import '../guide/disease_guide_screen.dart';
@@ -93,9 +95,12 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
             onPressed: () => showExportDialog(context, scopeLabel: 'National'),
           ),
           IconButton(
-            icon: const Icon(Icons.logout, color: Colors.white),
-            tooltip: 'Sign out',
-            onPressed: _signOut,
+            icon: const Icon(Icons.account_circle_outlined, color: Colors.white),
+            tooltip: 'Profile',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ProfileScreen()),
+            ),
           ),
         ],
       ),
@@ -206,6 +211,14 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
               )
             else
               Card(
+      elevation: 0,
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE6ECF4)),
+      ),
+
                 child: Column(
                   children: sortedDistricts
                       .map((e) => ListTile(
@@ -228,31 +241,29 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
   }
 
   Widget _statCard(String label, int value, IconData icon, Color color) {
-    return Card(
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: color, size: 28),
-            const SizedBox(height: 8),
-            Text(
-              '$value',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(12),
             ),
-            const SizedBox(height: 4),
-            Text(
-              label,
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(height: 8),
+          Text('$value',
+              style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.ink)),
+          const SizedBox(height: 2),
+          Text(label,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12),
-            ),
-          ],
-        ),
+              style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
+        ],
       ),
     );
   }
@@ -396,6 +407,14 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
                 itemBuilder: (context, index) {
                   final data = docs[index].data() as Map<String, dynamic>;
                   return Card(
+      elevation: 0,
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE6ECF4)),
+      ),
+
                     margin: const EdgeInsets.symmetric(
                         vertical: 4, horizontal: 4),
                     child: ListTile(

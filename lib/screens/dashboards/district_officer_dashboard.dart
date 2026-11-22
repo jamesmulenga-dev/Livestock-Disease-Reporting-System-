@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
+import '../profile/profile_screen.dart';
 import '../../widgets/report_photos.dart';
+import '../../widgets/voice_note.dart';
 import '../../utils/report_export.dart';
 import '../../widgets/alert_radius_dialog.dart';
 import '../../widgets/confirm_logout.dart';
@@ -129,9 +132,12 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.logout, color: Colors.white),
-            onPressed: _signOut,
-            tooltip: 'Sign out',
+            icon: const Icon(Icons.account_circle_outlined, color: Colors.white),
+            tooltip: 'Profile',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ProfileScreen()),
+            ),
           ),
         ],
       ),
@@ -235,31 +241,29 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
   }
 
   Widget _statCard(String label, int value, IconData icon, Color color) {
-    return Card(
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: color, size: 28),
-            const SizedBox(height: 8),
-            Text(
-              '$value',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(12),
             ),
-            const SizedBox(height: 4),
-            Text(
-              label,
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(height: 8),
+          Text('$value',
+              style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.ink)),
+          const SizedBox(height: 2),
+          Text(label,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12),
-            ),
-          ],
-        ),
+              style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
+        ],
       ),
     );
   }
@@ -383,6 +387,14 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
     }
 
     return Card(
+      elevation: 0,
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE6ECF4)),
+      ),
+
       margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -422,6 +434,12 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
                 (data['photoUrls'] as List).isNotEmpty) ...[
               const SizedBox(height: 8),
               ReportPhotos(urls: List<String>.from(data['photoUrls'])),
+            ],
+            if (data['audioUrl'] is String) ...[
+              const SizedBox(height: 8),
+              const Text('Voice note from farmer',
+                  style: TextStyle(fontSize: 12, color: Colors.black54)),
+              VoicePlayer(url: data['audioUrl'] as String),
             ],
             if (data['suspectedDisease'] != null)
               Text(

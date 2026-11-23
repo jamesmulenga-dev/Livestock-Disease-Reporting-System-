@@ -33,6 +33,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
   bool _recording = false;
   int _elapsed = 0;
   VoiceNote? _note;
+  AudioEncoder _enc = AudioEncoder.aacLc;
 
   @override
   void dispose() {
@@ -57,10 +58,13 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
         final dir = await getTemporaryDirectory();
         path = '${dir.path}/vn_${DateTime.now().millisecondsSinceEpoch}.m4a';
       }
-      await _rec.start(
-        RecordConfig(encoder: kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc),
-        path: path,
-      );
+      // Chrome/Firefox/Android record Opus (WebM). iPhone browsers cannot, so
+      // fall back to AAC (m4a), which they can record and play.
+      _enc = AudioEncoder.aacLc;
+      if (kIsWeb && await _rec.isEncoderSupported(AudioEncoder.opus)) {
+        _enc = AudioEncoder.opus;
+      }
+      await _rec.start(RecordConfig(encoder: _enc), path: path);
       setState(() {
         _recording = true;
         _elapsed = 0;
@@ -84,8 +88,8 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
       final bytes = await XFile(p).readAsBytes();
       final note = (
         bytes: bytes,
-        mime: kIsWeb ? 'audio/webm' : 'audio/mp4',
-        ext: kIsWeb ? 'webm' : 'm4a',
+        mime: _enc == AudioEncoder.opus ? 'audio/webm' : 'audio/mp4',
+        ext: _enc == AudioEncoder.opus ? 'webm' : 'm4a',
         seconds: secs,
       );
       setState(() => _note = note);

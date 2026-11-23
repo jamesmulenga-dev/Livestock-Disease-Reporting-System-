@@ -58,10 +58,10 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
         final dir = await getTemporaryDirectory();
         path = '${dir.path}/vn_${DateTime.now().millisecondsSinceEpoch}.m4a';
       }
-      // Chrome/Firefox/Android record Opus (WebM). iPhone browsers cannot, so
-      // fall back to AAC (m4a), which they can record and play.
+      // AAC (m4a) plays on every phone and browser, so use it whenever the
+      // browser can record it. Only fall back to Opus (WebM) when it cannot.
       _enc = AudioEncoder.aacLc;
-      if (kIsWeb && await _rec.isEncoderSupported(AudioEncoder.opus)) {
+      if (kIsWeb && !await _rec.isEncoderSupported(AudioEncoder.aacLc)) {
         _enc = AudioEncoder.opus;
       }
       await _rec.start(RecordConfig(encoder: _enc), path: path);

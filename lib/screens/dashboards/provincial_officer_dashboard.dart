@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../insights/officer_insights_screen.dart';
 import '../../theme/app_theme.dart';
 import '../profile/profile_screen.dart';
 import '../../models/zambia_locations.dart';
@@ -196,6 +197,16 @@ class _ProvincialOfficerDashboardState
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.insights, color: Colors.white),
+            tooltip: 'Map and trends',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => OfficerInsightsScreen(title: 'Map and trends', districts: zambiaDistrictsByProvince[_province] ?? <String>[]),
+              ),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.file_download, color: Colors.white),
             tooltip: 'Export report (CSV / PDF)',

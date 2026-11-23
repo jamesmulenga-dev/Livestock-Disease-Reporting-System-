@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../insights/officer_insights_screen.dart';
 import '../../theme/app_theme.dart';
 import '../profile/profile_screen.dart';
 import '../../widgets/report_photos.dart';
 import '../../widgets/voice_note.dart';
+import '../../widgets/report_advice.dart';
 import '../../utils/report_export.dart';
 import '../../widgets/alert_radius_dialog.dart';
 import '../../widgets/confirm_logout.dart';
@@ -48,7 +50,11 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
     await FirebaseFirestore.instance
         .collection('health_reports')
         .doc(reportId)
-        .update({'status': 'Resolved'});
+        .update({
+      'status': 'Resolved',
+      'resolvedAt': FieldValue.serverTimestamp(),
+      'resolvedBy': FirebaseAuth.instance.currentUser?.uid,
+    });
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Report marked as Resolved')),
@@ -129,6 +135,16 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
               context,
               scopeLabel: '${_district ?? ''} district',
               districts: [_district ?? ''],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.insights, color: Colors.white),
+            tooltip: 'Map and trends',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => OfficerInsightsScreen(title: 'Map and trends', districts: [_district ?? '']),
+              ),
             ),
           ),
           IconButton(
@@ -469,6 +485,7 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
                   style: const TextStyle(fontSize: 11, color: Colors.grey),
                 ),
               ),
+            AdviceRow(reportId: id, data: data),
             if (showResolve && status == 'Escalated')
               Padding(
                 padding: const EdgeInsets.only(top: 8),

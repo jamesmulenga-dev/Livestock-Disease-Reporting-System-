@@ -757,3 +757,56 @@ def refresh_statistics(event: scheduler_fn.ScheduledEvent) -> None:
 def refresh_statistics_on_report(event: firestore_fn.Event) -> None:
     """A new or reviewed report changes the picture straight away."""
     _refresh_statistics()
+
+
+
+@firestore_fn.on_document_updated(document="health_reports/{reportId}")
+def notify_farmer_report_update(event: firestore_fn.Event) -> None:
+    """
+    Tells the farmer when an officer verifies, escalates or resolves their
+    report, or writes advice on it.
+    """
+    before = event.data.before.to_dict() or {}
+    after = event.data.after.to_dict() or {}
+
+    new_status = after.get("status")
+    status_changed = (before.get("status") != new_status
+                      and new_status in ("Verified", "Escalated", "Resolved"))
+    advice = (after.get("officerAdvice") or "").strip()
+    advice_changed = bool(advice) and advice != (before.get("officerAdvice") or "").strip()
+    if not (status_changed or advice_changed):
+        return
+
+    owner = after.get("ownerId")
+    if not owner:
+        return
+    db = firestore.client()
+    user = db.collection("users").document(owner).get().to_dict() or {}
+    token = user.get("fcmToken")
+    if not token:
+        print(f"Farmer {owner} has no registered device; no update sent.")
+        return
+
+    species = after.get("animalSpecies", "animal")
+    if advice_changed:
+        title = "Advice from your vet officer"
+        body = advice if len(advice) <= 120 else advice[:117] + "..."
+    elif new_status == "Verified":
+        title = "Your report was verified"
+        body = f"A veterinary officer has confirmed your report about your {species}."
+    elif new_status == "Escalated":
+        title = "Your report was escalated"
+        body = f"Your report about your {species} was sent to the District Veterinary Officer."
+    else:
+        title = "Your report was resolved"
+        body = f"Your report about your {species} has been marked resolved."
+
+    try:
+        messaging.send(messaging.Message(
+            notification=messaging.Notification(title=title, body=body),
+            data={"type": "report_update", "reportId": event.params["reportId"]},
+            token=token,
+        ))
+        print(f"Farmer update sent for report {event.params['reportId']}.")
+    except Exception as e:
+        print(f"Farmer notification failed: {e}")

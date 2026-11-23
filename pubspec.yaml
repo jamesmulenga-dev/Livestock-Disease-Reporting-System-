@@ -24,6 +24,9 @@ dependencies:
   audioplayers: ^6.7.1
   path_provider: ^2.1.5
   web: ^1.1.1
+  url_launcher: ^6.3.2
+  flutter_map: ^8.3.2
+  latlong2: ^0.10.1
 
 # image 4.11 needs a newer archive than pdf allows; pin an older, compatible image
 dependency_overrides:

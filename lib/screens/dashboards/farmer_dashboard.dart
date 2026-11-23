@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/my_officers_card.dart';
 import '../profile/profile_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -248,6 +249,8 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
                   ),
                 ],
               ),
+              const SizedBox(height: 20),
+              MyOfficersCard(district: district),
             ],
           ),
 

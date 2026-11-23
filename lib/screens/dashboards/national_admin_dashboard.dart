@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../insights/officer_insights_screen.dart';
 import '../../theme/app_theme.dart';
 import '../profile/profile_screen.dart';
 import '../../utils/report_export.dart';
@@ -93,6 +94,16 @@ class _NationalAdminDashboardState extends State<NationalAdminDashboard>
             icon: const Icon(Icons.file_download, color: Colors.white),
             tooltip: 'Export report (CSV / PDF)',
             onPressed: () => showExportDialog(context, scopeLabel: 'National'),
+          ),
+          IconButton(
+            icon: const Icon(Icons.insights, color: Colors.white),
+            tooltip: 'Map and trends',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => OfficerInsightsScreen(title: 'Map and trends', districts: null),
+              ),
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.account_circle_outlined, color: Colors.white),

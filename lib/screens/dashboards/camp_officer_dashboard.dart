@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../insights/officer_insights_screen.dart';
 import '../../theme/app_theme.dart';
 import '../profile/profile_screen.dart';
 import '../../widgets/report_photos.dart';
 import '../../widgets/voice_note.dart';
+import '../../widgets/report_advice.dart';
 import '../../widgets/confirm_logout.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -155,6 +157,16 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
         title: const Text('Camp Officer Dashboard'),
         elevation: 0,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.insights, color: Colors.white),
+            tooltip: 'Map and trends',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => OfficerInsightsScreen(title: 'Map and trends', districts: [district]),
+              ),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.account_circle_outlined, color: Colors.white),
             tooltip: 'Profile',
@@ -443,6 +455,8 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                                   color: Colors.grey[400], fontSize: 11),
                             ),
                           ],
+
+                          AdviceRow(reportId: reportId, data: data),
 
                           // Action buttons — only show if Pending
                           if (status == 'Pending') ...[

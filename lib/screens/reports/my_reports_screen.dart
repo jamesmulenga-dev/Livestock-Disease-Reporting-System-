@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/report_advice.dart';
+import '../../widgets/report_photos.dart';
 
 class MyReportsScreen extends StatelessWidget {
   const MyReportsScreen({super.key});
 
-  Color _getStatusColor(String status) {
+  Color _statusColor(String status) {
     switch (status) {
       case 'Pending':
         return Colors.orange;
@@ -20,26 +23,11 @@ class MyReportsScreen extends StatelessWidget {
     }
   }
 
-  IconData _getStatusIcon(String status) {
-    switch (status) {
-      case 'Pending':
-        return Icons.hourglass_empty;
-      case 'Verified':
-        return Icons.check_circle;
-      case 'Escalated':
-        return Icons.warning;
-      case 'Resolved':
-        return Icons.task_alt;
-      default:
-        return Icons.info;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
 
-    // NOTE: no Scaffold/AppBar/FAB here — embedded as a tab in FarmerDashboard.
+    // No Scaffold/AppBar here: this screen is a tab in FarmerDashboard.
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('health_reports')
@@ -50,120 +38,87 @@ class MyReportsScreen extends StatelessWidget {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
-
         if (snapshot.hasError) {
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(
-                'Error loading reports:\n${snapshot.error}',
-                textAlign: TextAlign.center,
-              ),
+              child: Text('Error loading reports:\n${snapshot.error}',
+                  textAlign: TextAlign.center),
             ),
           );
         }
-
         if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.article_outlined,
-                    size: 80, color: Colors.grey[300]),
+                Icon(Icons.article_outlined, size: 80, color: Colors.grey[300]),
                 const SizedBox(height: 16),
-                Text(
-                  'No reports submitted yet',
-                  style: TextStyle(color: Colors.grey[500], fontSize: 16),
-                ),
+                Text('No reports submitted yet',
+                    style: TextStyle(color: Colors.grey[500], fontSize: 16)),
                 const SizedBox(height: 8),
-                Text(
-                  'Tap + to submit a health report',
-                  style: TextStyle(color: Colors.grey[400], fontSize: 13),
-                ),
+                Text('Tap New Report to tell your vet officer about a sick animal',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey[400], fontSize: 13)),
               ],
             ),
           );
         }
 
         final reports = snapshot.data!.docs;
-
         return ListView.builder(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
           itemCount: reports.length,
           itemBuilder: (context, index) {
             final data = reports[index].data() as Map<String, dynamic>;
-            final status = data['status'] ?? 'Pending';
+            final status = (data['status'] ?? 'Pending').toString();
             final species = data['animalSpecies'] ?? 'Unknown';
             final tag = data['animalTagNumber'] ?? 'N/A';
             final symptoms = List<String>.from(data['symptoms'] ?? []);
             final affected = data['affectedAnimals'] ?? 1;
-            final createdAt = data['createdAt']?.toDate();
+            final severity = data['severity'];
+            final color = _statusColor(status);
 
-            return Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              elevation: 2,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '$species — Tag: $tag',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: Color(0xFF1F4E79),
+                        Expanded(
+                          child: Text(
+                            tag == 'Group' ? '$species (group)' : '$species — Tag: $tag',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: AppTheme.primary),
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: _getStatusColor(status).withOpacity(0.1),
+                            color: color.withOpacity(0.1),
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: _getStatusColor(status)),
+                            border: Border.all(color: color),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _getStatusIcon(status),
-                                size: 12,
-                                color: _getStatusColor(status),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                status,
-                                style: TextStyle(
-                                  color: _getStatusColor(status),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
+                          child: Text(status,
+                              style: TextStyle(
+                                  color: color, fontSize: 12, fontWeight: FontWeight.bold)),
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        const Icon(Icons.pets, size: 14, color: Colors.grey),
-                        const SizedBox(width: 4),
-                        Text(
-                          '$affected animal(s) affected',
-                          style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                        ),
-                      ],
+                    Text(
+                      '$affected animal(s) affected${severity != null ? ' · $severity' : ''}',
+                      style: TextStyle(color: Colors.grey[600], fontSize: 13),
                     ),
+                    if (data['photoUrls'] is List && (data['photoUrls'] as List).isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      ReportPhotos(urls: List<String>.from(data['photoUrls'])),
+                    ],
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
@@ -172,25 +127,18 @@ class MyReportsScreen extends StatelessWidget {
                           .take(3)
                           .map((s) => Chip(
                                 label: Text(s, style: const TextStyle(fontSize: 11)),
-                                backgroundColor:
-                                    const Color(0xFF1F4E79).withOpacity(0.1),
+                                backgroundColor: AppTheme.primary.withOpacity(0.08),
+                                side: BorderSide.none,
                                 padding: EdgeInsets.zero,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
+                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ))
                           .toList(),
                     ),
                     if (symptoms.length > 3)
-                      Text(
-                        '+${symptoms.length - 3} more symptoms',
-                        style: TextStyle(color: Colors.grey[500], fontSize: 12),
-                      ),
-                    const SizedBox(height: 8),
-                    if (createdAt != null)
-                      Text(
-                        'Submitted: ${createdAt.day}/${createdAt.month}/${createdAt.year} at ${createdAt.hour}:${createdAt.minute.toString().padLeft(2, '0')}',
-                        style: TextStyle(color: Colors.grey[400], fontSize: 11),
-                      ),
+                      Text('+${symptoms.length - 3} more symptoms',
+                          style: TextStyle(color: Colors.grey[500], fontSize: 12)),
+                    ReportTimeline(data: data),
+                    AdviceBox(data: data),
                   ],
                 ),
               ),

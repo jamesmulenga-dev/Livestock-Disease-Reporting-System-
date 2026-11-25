@@ -6,6 +6,7 @@ import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/confirm_logout.dart';
 import '../auth/login_screen.dart';
+import '../../utils/gps.dart';
 
 /// Profile for every role: see and edit your details, change your password
 /// and sign out. Use [embedded] = true when it is a tab (no back arrow).
@@ -198,6 +199,20 @@ class _ProfileBodyState extends State<_ProfileBody> {
     }
   }
 
+  Future<void> _setFarmLocation() async {
+    try {
+      final g = await captureGps();
+      await _doc.update({
+        'farmLatitude': g.lat,
+        'farmLongitude': g.lng,
+        'farmLocationUpdatedAt': FieldValue.serverTimestamp(),
+      });
+      _toast('Farm location saved');
+    } catch (e) {
+      _toast('$e', error: true);
+    }
+  }
+
   void _toast(String m, {bool error = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -256,6 +271,13 @@ class _ProfileBodyState extends State<_ProfileBody> {
                 _InfoRow(Icons.location_on_outlined, 'District', data['district']),
                 if ((data['province'] ?? '').toString().isNotEmpty)
                   _InfoRow(Icons.map_outlined, 'Province', data['province']),
+                if (role == 'Farmer')
+                  _InfoRow(
+                      Icons.agriculture_outlined,
+                      'Farm location',
+                      data['farmLatitude'] is num
+                          ? '${(data['farmLatitude'] as num).toStringAsFixed(4)}, ${(data['farmLongitude'] as num).toStringAsFixed(4)}'
+                          : 'Not set'),
               ]),
             ),
             const SizedBox(height: 14),
@@ -264,6 +286,13 @@ class _ProfileBodyState extends State<_ProfileBody> {
               child: Column(children: [
                 _ActionRow(Icons.edit_outlined, 'Edit profile', () => _edit(data)),
                 const Divider(height: 1),
+                if (role == 'Farmer') ...[
+                  _ActionRow(
+                      Icons.my_location,
+                      data['farmLatitude'] is num ? 'Update farm location' : 'Set farm location',
+                      _setFarmLocation),
+                  const Divider(height: 1),
+                ],
                 _ActionRow(Icons.lock_outline, 'Change password', _changePassword),
                 const Divider(height: 1),
                 _ActionRow(Icons.logout, 'Sign out', _signOut, color: Colors.red),

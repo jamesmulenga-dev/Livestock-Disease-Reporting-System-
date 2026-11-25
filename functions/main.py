@@ -810,3 +810,57 @@ def notify_farmer_report_update(event: firestore_fn.Event) -> None:
         print(f"Farmer update sent for report {event.params['reportId']}.")
     except Exception as e:
         print(f"Farmer notification failed: {e}")
+
+
+OVERDUE_HOURS = 48
+
+
+@scheduler_fn.on_schedule(schedule="every 1 hours")
+def flag_overdue_reports(event: scheduler_fn.ScheduledEvent) -> None:
+    """
+    A report still Pending after 48 hours means the camp officer has not
+    acted. Mark it overdue and notify the District Veterinary Officer(s) of
+    that district once, so the district officer can take the case over.
+    """
+    db = firestore.client()
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=OVERDUE_HOURS)
+    flagged = {}
+    for doc in db.collection("health_reports").where("status", "==", "Pending").stream():
+        r = doc.to_dict() or {}
+        created = r.get("createdAt")
+        if r.get("overdue") or created is None or created > cutoff:
+            continue
+        flagged[doc.id] = r
+    if not flagged:
+        return
+
+    by_district = {}
+    for rid, r in flagged.items():
+        by_district.setdefault((r.get("district") or "").strip(), []).append(rid)
+
+    for district, ids in by_district.items():
+        tokens = []
+        if district and district.lower() != "unknown":
+            for u in db.collection("users").where("district", "==", district).stream():
+                ud = u.to_dict() or {}
+                if ud.get("role") == "District Veterinary Officer" and ud.get("fcmToken"):
+                    tokens.append(ud["fcmToken"])
+        n = len(ids)
+        for t in tokens:
+            try:
+                messaging.send(messaging.Message(
+                    notification=messaging.Notification(
+                        title=f"{n} overdue report{'s' if n != 1 else ''} in {district}",
+                        body=f"No camp officer action for over {OVERDUE_HOURS} hours. Open the Reports tab and filter by Overdue.",
+                    ),
+                    data={"type": "overdue_report", "district": district},
+                    token=t,
+                ))
+            except Exception as e:
+                print(f"Overdue notification failed: {e}")
+        for rid in ids:
+            db.collection("health_reports").document(rid).update({
+                "overdue": True,
+                "overdueAt": firestore.SERVER_TIMESTAMP,
+            })
+    print(f"Flagged {len(flagged)} overdue report(s).")

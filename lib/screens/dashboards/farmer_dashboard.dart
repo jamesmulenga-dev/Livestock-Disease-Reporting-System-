@@ -137,7 +137,8 @@ class _FarmerDashboardState extends State<FarmerDashboard> {
 
               // Main action
               AppCard(
-                onTap: () => setState(() => _currentIndex = 2),
+                onTap: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const SubmitReportScreen())),
                 padding: const EdgeInsets.all(16),
                 child: Row(children: [
                   const _IconChip(Icons.report_outlined, Colors.deepOrange, size: 52),

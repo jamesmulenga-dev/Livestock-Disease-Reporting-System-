@@ -4,6 +4,9 @@ import '../../models/zambia_locations.dart';
 import '../../services/auth_service.dart';
 import '../dashboards/role_router.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/gps.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -23,6 +26,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _obscurePassword = true;
   String? _selectedProvince;
   String? _selectedDistrict;
+  double? _farmLat;
+  double? _farmLng;
+  bool _gettingFarm = false;
 
   // Public sign-up creates Farmer accounts only. Officer and administrator
   // accounts are created by the National Administrator in the Firebase console.
@@ -42,6 +48,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _passwordController.dispose();
     _phoneController.dispose();
     super.dispose();
+  }
+
+  Future<void> _captureFarm() async {
+    setState(() => _gettingFarm = true);
+    try {
+      final g = await captureGps();
+      setState(() {
+        _farmLat = g.lat;
+        _farmLng = g.lng;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _gettingFarm = false);
+    }
   }
 
   Future<void> _register() async {
@@ -69,6 +94,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
       );
     } else {
+      // Save the farm location (optional) on the new profile
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null && _farmLat != null && _farmLng != null) {
+        try {
+          await FirebaseFirestore.instance.collection('users').doc(uid).update({
+            'farmLatitude': _farmLat,
+            'farmLongitude': _farmLng,
+            'farmLocationUpdatedAt': FieldValue.serverTimestamp(),
+          });
+        } catch (_) {/* can be set later in Profile */}
+      }
+      if (!mounted) return;
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const RoleRouter()),
@@ -207,6 +244,52 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             : (val) => setState(() => _selectedDistrict = val),
                         validator: (val) =>
                             val == null ? 'Please select a district' : null,
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
+                    // Farm location (optional)
+                    if (_selectedRole == 'Farmer') ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Colors.black26),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Farm location (optional)',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Stand at your farm and tap the button. Reports will then use this location automatically. You can change it later in Profile.',
+                              style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                            ),
+                            const SizedBox(height: 8),
+                            if (_farmLat != null)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Row(children: [
+                                  const Icon(Icons.check_circle, color: Colors.green, size: 18),
+                                  const SizedBox(width: 6),
+                                  Text('Saved: ${_farmLat!.toStringAsFixed(4)}, ${_farmLng!.toStringAsFixed(4)}',
+                                      style: const TextStyle(color: Colors.green)),
+                                ]),
+                              ),
+                            OutlinedButton.icon(
+                              onPressed: _gettingFarm ? null : _captureFarm,
+                              icon: _gettingFarm
+                                  ? const SizedBox(
+                                      width: 16, height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Icon(Icons.my_location),
+                              label: Text(_farmLat == null
+                                  ? 'Capture farm location'
+                                  : 'Capture again'),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 16),
                     ],

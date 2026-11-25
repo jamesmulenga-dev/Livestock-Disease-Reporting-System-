@@ -6,6 +6,7 @@ import '../../widgets/report_photos.dart';
 import '../../widgets/voice_note.dart';
 import '../../widgets/report_advice.dart';
 import '../../widgets/confirm_logout.dart';
+import '../../widgets/report_extra.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../auth/login_screen.dart';
@@ -112,6 +113,7 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
         'status': status,
         'suspectedDisease': disease,
         'reviewedBy': FirebaseAuth.instance.currentUser?.uid,
+        'reviewedByName': widget.userData['name'] ?? 'Camp officer',
         'reviewedAt': FieldValue.serverTimestamp(),
       });
 
@@ -154,7 +156,9 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF1F4E79),
         foregroundColor: Colors.white,
-        title: const Text('Camp Officer Dashboard'),
+        title: Text(district.toString().isEmpty
+            ? 'Camp Officer Dashboard'
+            : 'Camp Officer — $district'),
         elevation: 0,
         actions: [
           IconButton(
@@ -325,8 +329,25 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
 
               return ListView.builder(
                 padding: const EdgeInsets.all(16),
-                itemCount: reports.length,
+                itemCount: reports.length + 1,
                 itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(children: [
+                        const Icon(Icons.location_on, size: 18, color: Color(0xFF1F4E79)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Showing reports for $district district only',
+                            style: const TextStyle(
+                                fontSize: 13, color: Color(0xFF1F4E79), fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ]),
+                    );
+                  }
+                  index = index - 1;
                   final data =
                       reports[index].data() as Map<String, dynamic>;
                   final reportId = reports[index].id;
@@ -432,6 +453,8 @@ class _CampOfficerDashboardState extends State<CampOfficerDashboard> {
                                 ),
                               ),
                             ),
+                          ReportExtraDetails(data: data),
+                          if (isOverdue(data)) const OverdueBadge(),
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 6,

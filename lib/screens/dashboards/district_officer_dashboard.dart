@@ -8,6 +8,7 @@ import '../../widgets/report_advice.dart';
 import '../../utils/report_export.dart';
 import '../../widgets/alert_radius_dialog.dart';
 import '../../widgets/confirm_logout.dart';
+import '../../widgets/report_extra.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../auth/login_screen.dart';
@@ -54,10 +55,31 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
       'status': 'Resolved',
       'resolvedAt': FieldValue.serverTimestamp(),
       'resolvedBy': FirebaseAuth.instance.currentUser?.uid,
+      'resolvedByName': widget.userData['name'] ?? 'District officer',
     });
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Report marked as Resolved')),
+      );
+    }
+  }
+
+  // The camp officer has not acted within 48 hours, so the district officer
+  // takes the case over and verifies it.
+  Future<void> _takeOver(String reportId) async {
+    await FirebaseFirestore.instance
+        .collection('health_reports')
+        .doc(reportId)
+        .update({
+      'status': 'Verified',
+      'reviewedBy': FirebaseAuth.instance.currentUser?.uid,
+      'reviewedByName': widget.userData['name'] ?? 'District officer',
+      'reviewedAt': FieldValue.serverTimestamp(),
+      'takenOverByDistrict': true,
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('You took over and verified this report')),
       );
     }
   }
@@ -302,6 +324,7 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
               DropdownMenuItem(value: 'Verified', child: Text('Verified')),
               DropdownMenuItem(value: 'Escalated', child: Text('Escalated')),
               DropdownMenuItem(value: 'Resolved', child: Text('Resolved')),
+              DropdownMenuItem(value: 'Overdue', child: Text('Overdue (no action for 48h)')),
             ],
             onChanged: (val) => setState(() => _reportsFilter = val!),
           ),
@@ -322,7 +345,11 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
               }
 
               var docs = snapshot.data?.docs ?? [];
-              if (_reportsFilter != 'All') {
+              if (_reportsFilter == 'Overdue') {
+                docs = docs
+                    .where((d) => isOverdue(d.data() as Map<String, dynamic>))
+                    .toList();
+              } else if (_reportsFilter != 'All') {
                 docs = docs
                     .where((d) => d['status'] == _reportsFilter)
                     .toList();
@@ -378,6 +405,47 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
           },
         );
       },
+    );
+  }
+
+  /// Who handled the case: the camp officer who verified/escalated it, or the
+  /// district officer who resolved it, with the date.
+  Widget _handledBy(Map<String, dynamic> data) {
+    final status = data['status'] ?? 'Pending';
+    if (status == 'Pending') {
+      return const Padding(
+        padding: EdgeInsets.only(top: 4),
+        child: Text('Not yet handled',
+            style: TextStyle(fontSize: 12, color: Colors.black54)),
+      );
+    }
+    String fmt(dynamic t) {
+      final d = (t as Timestamp?)?.toDate();
+      return d == null ? '' : ' on ${d.day}/${d.month}/${d.year}';
+    }
+    final lines = <String>[];
+    if (data['reviewedAt'] != null || data['reviewedBy'] != null) {
+      final who = (data['reviewedByName'] ?? 'Camp officer').toString();
+      final verb = status == 'Escalated' ? 'Escalated' : 'Verified';
+      lines.add('$verb by $who${fmt(data['reviewedAt'])}');
+    }
+    if (status == 'Resolved') {
+      final who = (data['resolvedByName'] ?? 'District officer').toString();
+      lines.add('Resolved by $who${fmt(data['resolvedAt'])}');
+    }
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: lines
+            .map((l) => Row(children: [
+                  const Icon(Icons.person_outline, size: 14, color: Colors.black45),
+                  const SizedBox(width: 4),
+                  Expanded(child: Text(l, style: const TextStyle(fontSize: 12, color: Colors.black54))),
+                ]))
+            .toList(),
+      ),
     );
   }
 
@@ -457,6 +525,9 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
                   style: TextStyle(fontSize: 12, color: Colors.black54)),
               VoicePlayer(url: data['audioUrl'] as String),
             ],
+            ReportExtraDetails(data: data),
+            if (isOverdue(data)) const OverdueBadge(),
+            _handledBy(data),
             if (data['suspectedDisease'] != null)
               Text(
                 'Suspected disease: ${data['suspectedDisease']}',
@@ -486,6 +557,22 @@ class _DistrictOfficerDashboardState extends State<DistrictOfficerDashboard>
                 ),
               ),
             AdviceRow(reportId: id, data: data),
+            if (isOverdue(data))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.assignment_ind, size: 18),
+                    label: const Text('Take over & verify'),
+                    onPressed: () => _takeOver(id),
+                  ),
+                ),
+              ),
             if (showResolve && status == 'Escalated')
               Padding(
                 padding: const EdgeInsets.only(top: 8),

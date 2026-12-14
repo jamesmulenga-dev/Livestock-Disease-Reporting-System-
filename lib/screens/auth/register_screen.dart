@@ -24,6 +24,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final AuthService _authService = AuthService();
   bool _isLoading = false;
   bool _obscurePassword = true;
+  String _password = '';
   String? _selectedProvince;
   String? _selectedDistrict;
   double? _farmLat;
@@ -124,6 +125,85 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return 'Enter a valid Zambian number, e.g. 0971234567';
     }
     return null;
+  }
+
+  // ── Password strength ────────────────────────────────────────────────────
+  static const _commonPasswords = {
+    'password', 'password1', 'password123', 'qwerty123', 'qwertyuiop',
+    '12345678', '123456789', '1234567890', 'abcd1234', 'abc12345',
+    '11111111', 'iloveyou1', 'welcome1', 'welcome123', 'zambia123',
+    'lusaka123', 'farmer123',
+  };
+
+  _Strength _strengthOf(String p) {
+    final hasLower = RegExp(r'[a-z]').hasMatch(p);
+    final hasUpper = RegExp(r'[A-Z]').hasMatch(p);
+    final hasDigit = RegExp(r'[0-9]').hasMatch(p);
+    final hasSymbol = RegExp(r'[^A-Za-z0-9]').hasMatch(p);
+
+    var score = 0;
+    if (p.length >= 8) score++;
+    if (p.length >= 12) score++;
+    if (hasLower && hasUpper) score++;
+    if (hasDigit) score++;
+    if (hasSymbol) score++;
+
+    // Very common or repeated passwords are always weak
+    final repeated = p.length > 1 && RegExp(r'^(.)\1+$').hasMatch(p);
+    if (_commonPasswords.contains(p.toLowerCase()) || repeated) score = 0;
+
+    String tip = '';
+    if (p.length < 12) {
+      tip = 'Tip: use 12 or more characters.';
+    } else if (!(hasLower && hasUpper)) {
+      tip = 'Tip: mix capital and small letters.';
+    } else if (!hasSymbol) {
+      tip = 'Tip: add a symbol such as ! or #.';
+    }
+    if (_commonPasswords.contains(p.toLowerCase()) || repeated) {
+      tip = 'This password is too common. Choose something harder to guess.';
+    }
+
+    if (score <= 1) return _Strength(score, 1, 'Weak', const Color(0xFFD32F2F), tip);
+    if (score == 2) return _Strength(score, 2, 'Fair', const Color(0xFFF57C00), tip);
+    if (score == 3) return _Strength(score, 3, 'Good', const Color(0xFF1976D2), tip);
+    return _Strength(score, 4, 'Strong', const Color(0xFF2E7D32), '');
+  }
+
+  Widget _strengthMeter() {
+    if (_password.isEmpty) return const SizedBox.shrink();
+    final s = _strengthOf(_password);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: List.generate(4, (i) {
+              return Expanded(
+                child: Container(
+                  height: 6,
+                  margin: EdgeInsets.only(right: i < 3 ? 4 : 0),
+                  decoration: BoxDecoration(
+                    color: i < s.bars ? s.color : Colors.black12,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Password strength: ${s.label}',
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w600, color: s.color),
+          ),
+          if (s.tip.isNotEmpty)
+            Text(s.tip,
+                style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
+        ],
+      ),
+    );
   }
 
   @override
@@ -298,8 +378,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextFormField(
                       controller: _passwordController,
                       obscureText: _obscurePassword,
+                      onChanged: (v) => setState(() => _password = v),
                       decoration: InputDecoration(
                         labelText: 'Password',
+                        helperText: 'At least 8 characters, with letters and numbers',
                         prefixIcon: const Icon(Icons.lock_outlined),
                         suffixIcon: IconButton(
                           icon: Icon(
@@ -313,10 +395,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       validator: (val) {
                         if (val == null || val.isEmpty) return 'Please enter a password';
-                        if (val.length < 6) return 'Password must be at least 6 characters';
+                        if (val.length < 8) return 'Password must be at least 8 characters';
+                        if (!RegExp(r'[A-Za-z]').hasMatch(val)) {
+                          return 'Password must include at least one letter';
+                        }
+                        if (!RegExp(r'[0-9]').hasMatch(val)) {
+                          return 'Password must include at least one number';
+                        }
+                        if (_strengthOf(val).bars < 2) {
+                          return 'Password is too weak. Make it longer or less common';
+                        }
                         return null;
                       },
                     ),
+                    _strengthMeter(),
                     const SizedBox(height: 24),
 
                     // Register button
@@ -340,4 +432,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ),
     );
   }
+}
+
+class _Strength {
+  final int score;
+  final int bars;
+  final String label;
+  final Color color;
+  final String tip;
+  const _Strength(this.score, this.bars, this.label, this.color, this.tip);
 }

@@ -1,0 +1,39 @@
+# Secrets - never commit
+.env
+*.env
+*serviceAccount*.json
+*service-account*.json
+firebase-adminsdk*.json
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+.pub-cache/
+.pub/
+**/ios/Pods/
+**/ephemeral/
+*.iml
+.idea/
+local.properties
+
+# Firebase local files
+.firebase/
+firebase-debug.log
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

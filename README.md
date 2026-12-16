@@ -6,6 +6,9 @@ Final-year project, Bachelor of Information Systems and Technology, University o
 
 **Live demo:** https://livestock-disease-report-3ea11.web.app
 
+USSD 
+https://github.com/jamesmulenga-dev/livestock-ussd-server
+
 ![SmartLivestock screens](docs/screenshots/overview.png)
 
 *Left to right: farmer reports, symptom report form, district officer outbreak alert, national statistics. Screenshots use test data.*
@@ -19,7 +22,7 @@ Final-year project, Bachelor of Information Systems and Technology, University o
 - **Role-based access** for five levels: Farmer, Camp Officer, District Officer, Provincial Officer, National Administrator, enforced by Firestore security rules.
 - **Vaccination and pregnancy records**, a Disease Guide, and CSV/PDF export for reporting.
 
-The requirements were based on FAO's Expression of Interest for a livestock farmers digital platform (ref. 2026/FRZAM/FRZAM/135793), plus a farmer questionnaire (14 farmers), a District Veterinary Officer's written reply and a review of five existing systems.
+The requirements were based on FAO's Expression of Interest for a livestock farmers digital platform (ref. 2026/FRZAM/FRZAM/135793), plus a farmer questionnaire, a District Veterinary Officer's written reply and a review of five existing systems.
 
 ## Architecture
 
@@ -124,7 +127,6 @@ In Africa's Talking, set the USSD callback URL to `https://<your-server>/ussd`. 
 - **Access control is not fully tight.** Read access to health reports is not yet restricted at camp level, so officers can see more than their own camp.
 - **Disease Guide content is not vet-reviewed,** and the symptom list is not clinically validated.
 - **Push notifications** are implemented and tested on Android. iOS web push is not configured.
-- **Small research sample:** 14 farmers and 1 District Veterinary Officer, so findings are indicative.
 - Not built: multi-factor authentication, local-language support (Bemba, Nyanja), rate limiting, load testing, scheduled backups.
 - Next steps: offline mode, live USSD and SMS, ZIFLIS integration, veterinary review of the guide and symptoms, officer approval for farmer alerts, and a field pilot.
 
